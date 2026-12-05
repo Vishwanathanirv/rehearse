@@ -169,6 +169,18 @@ GitHub Actions runs all of these on every push.
 
 Without `DATABASE_URL`, a Vercel deployment still works, but its data lives in `/tmp` and resets when the server restarts.
 
+## Limits
+
+- Voice answers need Chrome or Edge on a computer. Their speech recognition is the browser vendor service, not Rehearse.
+- The rules grader checks structure, specifics and delivery. It cannot judge whether an answer is factually right; the optional Gemini grading can, but it is a model and can be wrong.
+- Pitch, pause and pace come from a microphone signal, so a noisy room or a poor microphone lowers their accuracy. Eye contact depends on lighting and camera position.
+- The report is practice feedback against a bar for your level, not a prediction of any real hiring decision.
+- Rate limits are per server instance. See [SECURITY.md](SECURITY.md) for the threat model.
+
+## Why TypeScript
+
+The interview plan, the grader, the signal processing and the turn-taking logic are pure functions with shared types, so the same code runs in the browser during an interview and in the unit tests that check it, including the pitch tracker against Praat. One schema per request keeps the browser, the API routes and the database agreeing on what an answer is.
+
 ## Tech stack
 
 Next.js 15 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · Drizzle ORM · Postgres / PGlite · Zod · jose · Gemini API · Web Speech API · Vitest · Playwright · GitHub Actions
