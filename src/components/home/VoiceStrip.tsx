@@ -195,7 +195,10 @@ export function VoiceStrip() {
   const [trace, setTrace] = useState<Trace>([]);
   const [heard, setHeard] = useState<Heard | null>(null);
   const [words, setWords] = useState(false);
-  const canCount = useMemo(() => recognitionCtor() !== null, []);
+  // Whether this browser can count words is only known on the client. Reading it during render would give the
+  // server and the browser different pages, so it is set after the page has loaded.
+  const [canCount, setCanCount] = useState(false);
+  useEffect(() => setCanCount(recognitionCtor() !== null), []);
   const [mode, setMode] = useState<"sample" | "live" | "yours">("sample");
   const [note, setNote] = useState<string | null>(null);
   const reveal = useRef(Infinity);

@@ -20,3 +20,15 @@ test("it is linked from the footer, not the header, and the header is short", as
   await page.getByRole("contentinfo").getByRole("link", { name: "Rigor" }).click();
   await expect(page).toHaveURL(/\/rigor$/);
 });
+
+test("the public pages load without a console error, including hydration", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text().slice(0, 200)));
+  page.on("pageerror", (e) => errors.push(e.message.slice(0, 200)));
+  for (const path of ["/", "/rigor", "/replay", "/developers"]) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(800);
+  }
+  expect(errors).toEqual([]);
+});
