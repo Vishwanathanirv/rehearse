@@ -4,6 +4,15 @@ A voice mock interviewer. It asks, waits until you finish, follows up on what yo
 
 Live: https://ai-mock-interviews-v2-gules.vercel.app (no sign-up)
 
+## What it does
+
+- An interviewer that speaks, waits until you finish, and digs into what you actually said
+- Thirteen roles, from intern to senior, with technical and behavioural questions
+- Measures how you sound: pitch variety, pauses and pace from the microphone, eye contact from on-device face tracking
+- Ends with a hiring-panel verdict against the bar for your level
+- A practice log that plots every interview against that bar
+- Works with no setup. Add a Gemini key for AI grading and follow-ups
+
 ## Run
 
 ```
@@ -20,13 +29,5 @@ Open http://localhost:3000. No database or API key needed: it starts an embedded
 | `GEMINI_API_KEY` | Turns on AI grading, tailored follow-ups and the written debrief. |
 
 Needs Node 20 or newer.
-
-## Limits
-
-- Voice answers need Chrome or Edge on a computer. Speech recognition is the browser's, not Rehearse's.
-- The rules grader checks structure, specifics and delivery. It can't tell whether an answer is factually right.
-- Pitch, pause and pace come from the microphone, so a noisy room lowers their accuracy.
-- The report is practice feedback, not a prediction of any real hiring decision.
-- Rate limits are per server instance.
 
 MIT.
