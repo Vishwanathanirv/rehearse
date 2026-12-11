@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { isUuid } from "@/lib/request-guard";
+import type { ScratchPayload } from "@/lib/validation";
 import type { VideoMetrics } from "@/lib/video/analysis";
 import type { VoiceMetrics } from "@/lib/voice/prosody";
 import { evidenceFrom } from "../engine/evidence";
@@ -90,6 +91,20 @@ export async function getInterview(userId: string, id: string) {
   const row = await owned(userId, id);
   const { turns } = await historyOf(id);
   return { interview: row, turns };
+}
+
+/** Keeps what the candidate chose to save from the scratchpad, against an interview they own. */
+export async function saveScratch(userId: string, id: string, payload: ScratchPayload) {
+  const row = await owned(userId, id);
+  const db = await getDb();
+  await db.insert(schema.scratchNotes).values({ interviewId: row.id, payload });
+}
+
+export async function scratchOf(userId: string, id: string): Promise<ScratchPayload[]> {
+  const row = await owned(userId, id);
+  const db = await getDb();
+  const rows = await db.select().from(schema.scratchNotes).where(eq(schema.scratchNotes.interviewId, row.id)).orderBy(schema.scratchNotes.createdAt);
+  return rows.map((r) => r.payload);
 }
 
 export async function listInterviews(userId: string) {

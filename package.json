@@ -10,8 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "predev": "node scripts/copy-face-models.mjs",
-    "prebuild": "node scripts/copy-face-models.mjs"
+    "predev": "node scripts/copy-face-models.mjs && node scripts/build-scratch-worker.mjs",
+    "prebuild": "node scripts/copy-face-models.mjs && node scripts/build-scratch-worker.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.16",

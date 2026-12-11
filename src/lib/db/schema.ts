@@ -10,6 +10,7 @@ import {
   index,
 } from "drizzle-orm/pg-core";
 import type { AnswerEvaluation, FinalReport } from "@/lib/interview/types";
+import type { ScratchPayload } from "@/lib/validation";
 
 export const users = pgTable(
   "users",
@@ -67,6 +68,16 @@ export const turns = pgTable(
   },
   (t) => [uniqueIndex("turns_interview_idx").on(t.interviewId, t.idx)],
 );
+
+/** What a candidate chose to keep from the scratchpad: numbers and questions, never their code. */
+export const scratchNotes = pgTable("scratch_notes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  interviewId: uuid("interview_id")
+    .notNull()
+    .references(() => interviews.id, { onDelete: "cascade" }),
+  payload: jsonb("payload").$type<ScratchPayload>().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** A tenant's API key. Only the SHA-256 of the key is stored. */
 export const apiKeys = pgTable(
@@ -164,6 +175,14 @@ CREATE TABLE IF NOT EXISTS api_sessions (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS api_sessions_idem_idx ON api_sessions (key_id, idempotency_key);
+
+CREATE TABLE IF NOT EXISTS scratch_notes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  interview_id uuid NOT NULL REFERENCES interviews(id) ON DELETE CASCADE,
+  payload jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS scratch_notes_interview_idx ON scratch_notes (interview_id, created_at);
 
 CREATE TABLE IF NOT EXISTS turns (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

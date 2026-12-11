@@ -39,6 +39,7 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
           answered={turns.length}
           question={interview.currentQuestion}
           screening={screening}
+          scratchpad={!screening && interview.focus !== "behavioral"}
         />
       </main>
     </>

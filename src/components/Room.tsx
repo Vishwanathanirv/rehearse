@@ -5,7 +5,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { AnswerEvaluation, AskedQuestion } from "@/lib/interview/types";
 import type { VideoMetrics } from "@/lib/video/analysis";
 import type { VoiceMetrics } from "@/lib/voice/prosody";
+import dynamic from "next/dynamic";
 import { Interviewer } from "./Interviewer";
+
+const Scratchpad = dynamic(() => import("./scratch/Scratchpad").then((m) => m.Scratchpad), { ssr: false });
 import { useCamera, type LiveIssue } from "./useCamera";
 import { decideTurn } from "@/lib/voice/turn";
 import { useVoice } from "./useVoice";
@@ -23,6 +26,8 @@ type Props = {
   question: AskedQuestion;
   /** A company's screen: no spoken verdict and no report for the candidate. */
   screening?: boolean;
+  /** Offers the optional code and diagram scratchpad. The default stays voice only. */
+  scratchpad?: boolean;
 };
 
 export const INTERVIEWER = "Arjun";
@@ -99,7 +104,8 @@ function CallButton({ label, onClick, active, danger, disabled, children, wide }
   );
 }
 
-export function Room({ id, title, team, provider, total, answered, question: initial, screening = false }: Props) {
+export function Room({ id, title, team, provider, total, answered, question: initial, screening = false, scratchpad = false }: Props) {
+  const [padOpen, setPadOpen] = useState(false);
   const router = useRouter();
   const voice = useVoice();
   const camera = useCamera();
@@ -507,6 +513,11 @@ export function Room({ id, title, team, provider, total, answered, question: ini
           <CallButton label={camera.on ? "Turn camera off" : "Turn camera on"} onClick={() => (camera.on ? camera.stop() : void camera.start())} active={camera.on}>
             {camera.on ? Icon.cam : Icon.camOff}
           </CallButton>
+          {scratchpad && (
+            <CallButton label="Open the scratchpad" onClick={() => setPadOpen(true)} wide>
+              <span className="flex items-center gap-2 text-sm font-medium">Scratchpad</span>
+            </CallButton>
+          )}
           <CallButton label="Leave interview" onClick={endEarly} danger disabled={phase === "finishing"} wide>
             <span className="flex items-center gap-2 text-sm font-medium">{Icon.leave} Leave</span>
           </CallButton>
@@ -520,6 +531,7 @@ export function Room({ id, title, team, provider, total, answered, question: ini
       )}
 
       {phase === "finishing" && <p className="mt-4 text-center text-sm text-muted">Building your report…</p>}
+      {padOpen && <Scratchpad id={id} onClose={() => setPadOpen(false)} />}
     </div>
   );
 }

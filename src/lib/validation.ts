@@ -52,6 +52,45 @@ export const VideoInput = z.object({
   expression: z.string().max(20).nullable(),
 });
 
+const num = (max: number) => z.number().finite().min(0).max(max);
+const text = (max: number) => z.string().trim().max(max);
+
+/** What the scratchpad may save: measured numbers and the questions the diagram raised. Never the code. */
+export const ScratchInput = z.object({
+  code: z
+    .object({
+      task: z.enum(["first-duplicate", "two-sum", "merge-intervals"]),
+      passed: z.number().int().min(0).max(30),
+      total: z.number().int().min(1).max(30),
+      growth: z
+        .object({
+          label: text(20),
+          tooFast: z.boolean(),
+          slope: z.number().finite().min(-5).max(10).nullable(),
+          good: text(20),
+          slower: z.boolean(),
+          stoppedAt: z.number().int().min(0).max(1_000_000).nullable(),
+          samples: z.array(z.object({ n: z.number().int().min(1).max(1_000_000), ms: num(600_000) })).max(8),
+        })
+        .nullable(),
+      provenance: z.object({
+        typed: num(1_000_000),
+        pasted: num(1_000_000),
+        pastes: num(100_000),
+        blocks: num(100_000),
+        largestPaste: num(1_000_000),
+        pastedShare: z.number().min(0).max(1),
+        blurs: num(100_000),
+        blurredSec: num(1_000_000),
+        longestBurst: num(1_000_000),
+        sessionSec: num(10_000_000),
+      }),
+    })
+    .nullable(),
+  diagram: z.object({ boxes: z.number().int().min(0).max(200), arrows: z.number().int().min(0).max(1000), asked: z.array(text(300)).max(20) }).nullable(),
+});
+export type ScratchPayload = z.infer<typeof ScratchInput>;
+
 export const AnswerInput = z.object({
   answer: z.string().trim().min(1, "Say an answer first").max(6000),
   durationSec: z.number().min(0).max(1800),

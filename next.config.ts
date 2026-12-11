@@ -23,6 +23,13 @@ const csp = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+/**
+ * The scratchpad's runner is a worker that has to evaluate a candidate's code. It gets its own
+ * policy: no network of any kind and no other resources, so a snippet can compute and nothing else.
+ * The page that starts it keeps the strict policy above.
+ */
+const runnerCsp = "default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'";
+
 const securityHeaders = [
   { key: "Content-Security-Policy", value: csp },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
@@ -45,7 +52,15 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
-      { source: "/(.*)", headers: securityHeaders },
+      { source: "/((?!scratch-worker\\.js$).*)", headers: securityHeaders },
+      {
+        source: "/scratch-worker.js",
+        headers: [
+          { key: "Content-Security-Policy", value: runnerCsp },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Cache-Control", value: "public, max-age=0, must-revalidate" },
+        ],
+      },
       // A company's page opens these in a window and listens for "interview complete", which needs the
       // opener link that a same-origin policy cuts. Nothing here opens windows or posts messages out.
       ...["/embed/:path*", "/interview/:path*"].map((source) => ({ source, headers: [{ key: "Cross-Origin-Opener-Policy", value: "unsafe-none" }] })),

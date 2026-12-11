@@ -1,4 +1,5 @@
 import { Evidence } from "@/components/log/Evidence";
+import { Scratch } from "@/components/log/Scratch";
 import { Ruler } from "@/components/log/Ruler";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -7,7 +8,7 @@ import { Bar, ScorePill, ScoreRing } from "@/components/ScoreRing";
 import { PrintButton } from "@/components/PrintButton";
 import { getSession } from "@/lib/auth/session";
 import { isScreening } from "@/lib/api/candidate";
-import { finalizeReport, finishInterview, getInterview, NotFoundError } from "@/lib/interview/service";
+import { finalizeReport, finishInterview, getInterview, NotFoundError, scratchOf } from "@/lib/interview/service";
 import { LEVEL_LABELS, ROLE_LABELS, type Level, type Role } from "@/lib/interview/types";
 
 export const metadata = { title: "Report" };
@@ -114,6 +115,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
         )}
 
         {report.scorecard && <Evidence card={report.scorecard} />}
+        <Scratch notes={await scratchOf(s.sub, id)} />
 
         <section aria-labelledby="readings" className="mt-10">
           <h2 id="readings" className="border-b-[1.5px] border-pen/70 pb-2 font-display text-xl font-semibold tracking-tight">
