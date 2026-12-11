@@ -242,7 +242,14 @@ export type Replay = {
 };
 
 /** Plays a scripted candidate through the real engine. Deterministic: the same call returns the same replay. */
-export function playGolden(kind: GoldenKind): Replay {
+export type PlayOpts = {
+  /** Changes what the engine reads, as speech recognition would. The generated voice is not touched. */
+  transform?: (answer: string, turn: number) => string;
+  /** Called with how long Arjun's decision took for each turn: grade, react, choose the next question. */
+  onTurnMs?: (ms: number) => void;
+};
+
+export function playGolden(kind: GoldenKind, opts: PlayOpts = {}): Replay {
   const p = PERSONAS[kind];
   const hist: HistoryItem[] = [];
   const scored: ScoredTurn[] = [];
@@ -253,12 +260,14 @@ export function playGolden(kind: GoldenKind): Replay {
   let nextTopic = 1;
   while (q && hist.length < CFG.totalQuestions) {
     const root = q.parentId ?? q.id;
-    const answer = p.scripted[q.isFollowUp ? q.text : root] ?? p.fallback;
+    const spoken = p.scripted[q.isFollowUp ? q.text : root] ?? p.fallback;
     const n = hist.length + 1;
-    const { frames, durationSec } = synthVoice(answer, p, `${kind}:${n}`);
+    const answer = opts.transform ? opts.transform(spoken, n) : spoken;
+    const { frames, durationSec } = synthVoice(spoken, p, `${kind}:${n}`);
     const voice = voiceMetrics(frames, durationSec);
     const prior = hist.at(-1)?.evaluation.ladder;
     const rung = q.isFollowUp && prior ? nextRung(prior) : null;
+    const began = performance.now();
     const t = evaluateTurn(q, answer, durationSec, prior, voice);
     const evaluation: AnswerEvaluation = { ...t.rules, ...(t.ladder ? { ladder: t.ladder } : {}), ...(t.gate.events.length ? { gate: t.gate.events } : {}) };
     evaluation.reaction = rulesReaction(q, evaluation, answer);
@@ -285,6 +294,7 @@ export function playGolden(kind: GoldenKind): Replay {
     at += durationSec;
     const plan = t.ladderText ? undefined : { followUp: undefined, nextId: ORDER[nextTopic] };
     const next = pickNext(CFG, hist, `golden:${kind}`, plan, t.ladderText);
+    opts.onTurnMs?.(performance.now() - began);
     // A topic only counts as used once a fresh question was asked; ladder and probe follow-ups do not use one up.
     if (next && !next.isFollowUp) nextTopic++;
     q = next;

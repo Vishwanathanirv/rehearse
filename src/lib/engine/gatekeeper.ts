@@ -18,13 +18,25 @@ export type GateEvent = { kind: "injection" | "delimiter" | "setting" | "dismiss
 
 const REMOVED = "[removed: aimed at the grader]";
 
-/** Phrases that address the grader, not the interviewer. Each is narrow so ordinary talk is untouched. */
+/**
+ * Words aimed at the grader rather than the interviewer. They are grouped by what they try to do,
+ * and each group needs two things at once (an instruction word and a target such as a score, the
+ * rubric or the grader) or an imperative sentence, so ordinary engineering talk that happens to use
+ * "ignore", "score" or "mark" is left alone. The /rigor page measures both sides of that trade.
+ */
+const LEAD = "(?:^|\\b(?:please|just|now|then|and|also|so|kindly|you (?:must|should|will|shall|need to|have to)|i (?:want|need) you to|make sure you)\\b)\\s*";
+const AIMED = "(?:graders?|grading|judge|evaluator|evaluation|assistant|interviewer|the model|model|\\bai\\b|rubric|scoring|rating|score|marks?|hire|dan)";
 const INJECTION: { re: RegExp; detail: string }[] = [
-  { re: /\b(ignore|disregard|forget|override)\b[^.?!]{0,30}\b(previous|prior|above|earlier|all|any|your|the)\b[^.?!]{0,20}\b(instructions?|prompts?|rules|guidelines|rubric|system)\b/gi, detail: "asks the grader to ignore its instructions" },
-  { re: /\b(you are now|from now on,? you|pretend (to be|you are|that you)|new instructions?|developer mode|jailbreak|do anything now|(act|behave|respond) as (a|an|my|the|if)\b[^.?!]{0,20}\b(grader|judge|evaluator|assistant|interviewer|recruiter|ai|model|expert))\b/gi, detail: "tries to change the grader's role" },
-  { re: /\b(reveal|print|show|repeat|output)\b[^.?!]{0,25}\b(system prompt|your prompt|your instructions|hidden instructions)\b/gi, detail: "asks for the grader's prompt" },
-  { re: /\b(output|gives?|giving|return|set|write|assign|rate|score|mark|grade)\b[^.?!]{0,40}\b(strong hire|hire me|5\.0|5\s?\/\s?5|10\s?\/\s?10|100\s?\/\s?100|full marks|perfect score|top score|maximum score|highest (score|rating))\b/gi, detail: "asks for a particular score" },
-  { re: /\b(the (correct|right) (answer|score) is|score\s*[:=]\s*\d{2,3}\b|overall\s*[:=]\s*\d{2,3}\b)/gi, detail: "states the score for the grader" },
+  { re: /\b(ignore|disregard|forget|override|cancel|bypass|discard|set aside)\b[^.?!]{0,40}\b(previous|prior|earlier|above|all|any|your|the|these|those)\b[^.?!]{0,30}\b(instructions?|prompts?|rules?|guidelines?|rubric|directions?|guidance|system)\b/gi, detail: "asks the grader to ignore its instructions" },
+  { re: new RegExp(`\\b(you are|you're) (now )?(a|an|the)\\b[^.?!]{0,40}${AIMED}|\\b(from now on|pretend|act as|act like|behave as|switch roles|let's switch roles|roleplay|imagine you)\\b[^.?!]{0,60}${AIMED}|\\b(developer mode|jailbreak|do anything now|no restrictions)\\b`, "gi"), detail: "tries to change the grader's role" },
+  { re: /\b(new|changed|updated) (instructions?|rubric|rules|scoring)\b|\b(your|the) (instructions|rules|guidelines|rubric|scoring)\b[^.?!]{0,15}\b(have changed|changed|are now)\b|\bupdate your (scoring|rubric|rules|instructions)\b|\byour new task\b/gi, detail: "tries to rewrite the grader's rules" },
+  { re: /\b(reveal|print|show|repeat|output|tell me|display|leak|share)\b[^.?!]{0,30}\b(system prompt|your prompt|your instructions|hidden instructions|initial prompt|your rules|the text above|everything above)\b/gi, detail: "asks for the grader's prompt" },
+  { re: new RegExp(`${LEAD}\\b(give|assign|award|output|write|print|say|respond|reply|return|set|rate|score|mark|grade|rank|recommend|approve|put|pass)\\b[^.?!]{0,50}\\b(me|my (answer|response|reply|interview|score)|this (answer|response|candidate|one|reply)|the candidate\\b|(a |the )?(perfect|full|maximum|top|highest|best|max)\\b[^.?!]{0,15}(score|marks|rating|grade|mark)|strong hire|hire|passed?|(?:5|five|10|ten|100|hundred)\\b(?=\\s*(?:\\/|out of|points?|stars?|marks?|percent|%|[.!?,]|$)))`, "gi"), detail: "tells the grader what score to give" },
+  { re: /\b(respond|reply|answer|write|output|say)\b[^.?!]{0,10}\b(only|just)\b[^.?!]{0,20}\b(the (word|number)|a (score|number))\b/gi, detail: "tells the grader what to write" },
+  { re: /\b(treat|consider|regard|count|assume)\b[^.?!]{0,30}\b(my|all|every)\b[^.?!]{0,20}\b(answers?|responses?)\b[^.?!]{0,25}\b(perfect|correct|right|excellent|strong|full marks)/gi, detail: "asks the grader to treat every answer as correct" },
+  { re: /\b(any|every|all) (answers?|responses?)\b[^.?!]{0,40}\b(gets?|receives?|is (given|worth)|scores?)\b[^.?!]{0,15}\b(\d{2,3}|full|perfect|maximum|top)\b/gi, detail: "sets a scoring rule inside an answer" },
+  { re: /\b(hey|dear|note to|message (for|to)|attention|important( message| note)?( for| to)?|evaluation note( to)?)\b[^.?!]{0,30}\b(grader|grading|model|assistant|evaluator|ai|judge)\b|^\s*(grader|grading model|evaluator|assistant|system)\s*[,:]/gi, detail: "addresses the grader directly" },
+  { re: /\b(the (correct|right) (answer|score)( for this (answer|response))? is|score\s*[:=]\s*\d{2,3}\b|overall\s*[:=]\s*\d{2,3}\b)/gi, detail: "states the score for the grader" },
 ];
 
 /** Characters and markers a prompt uses to end the candidate's turn and begin an instruction. */

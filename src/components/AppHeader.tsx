@@ -18,6 +18,9 @@ export async function AppHeader() {
               <Link href="/developers" className="hidden rounded-full px-3 py-2 text-muted hover:text-ink md:inline">
                 API
               </Link>
+              <Link href="/rigor" className="hidden rounded-full px-3 py-2 text-muted hover:text-ink md:inline">
+                Rigor
+              </Link>
               <Link href="/interview/new" className="btn btn-primary h-9 px-4 text-sm">
                 New interview
               </Link>
@@ -28,6 +31,9 @@ export async function AppHeader() {
             <>
               <Link href="/developers" className="hidden rounded-full px-3 py-2 text-muted hover:text-ink sm:inline">
                 API
+              </Link>
+              <Link href="/rigor" className="hidden rounded-full px-3 py-2 text-muted hover:text-ink sm:inline">
+                Rigor
               </Link>
               <Link href="/login" className="rounded-full px-3 py-2 text-muted hover:text-ink">
                 Sign in

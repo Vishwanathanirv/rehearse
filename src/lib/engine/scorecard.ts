@@ -47,7 +47,7 @@ export const mmss = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2,
 
 const MAX_QUOTE = 180;
 const WEAK_BELOW = 55;
-const PSEUDO_TRIALS = 3;
+export const PSEUDO_TRIALS = 3;
 const UNSUPPORTED_CAP = 0.45;
 
 type Span = { text: string; start: number };
