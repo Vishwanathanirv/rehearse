@@ -96,6 +96,8 @@ export const apiKeys = pgTable(
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     /** A key made for an invite link. Its secret is never shown or kept, so nothing outside can use it. */
     internal: boolean("internal").notNull().default(false),
+    /** The webhook signing secret, encrypted. Empty on keys made before per-key secrets, which use the derived one until rotated. */
+    webhookSecretEnc: text("webhook_secret_enc"),
   },
   (t) => [uniqueIndex("api_keys_hash_idx").on(t.hash)],
 );
@@ -195,6 +197,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
 CREATE UNIQUE INDEX IF NOT EXISTS api_keys_hash_idx ON api_keys (hash);
 
 ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS internal boolean NOT NULL DEFAULT false;
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS webhook_secret_enc text;
 
 CREATE TABLE IF NOT EXISTS invites (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 
-type Key = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null; revoked: boolean; webhookSecret: string };
+type Key = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null; revoked: boolean; webhookSecret: string; older: boolean; unreadable: boolean };
 type Fresh = { key: string; webhookSecret: string; name: string };
 
 const fmt = (s: string | null) => (s ? new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(s)) : "never");
@@ -12,6 +12,8 @@ export function KeyManager({ initial }: { initial: Key[] }) {
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [rotated, setRotated] = useState<string | null>(null);
 
   async function refresh() {
     const r = await fetch("/api/keys");
@@ -28,6 +30,15 @@ export function KeyManager({ initial }: { initial: Key[] }) {
     if (!r.ok) return setError(d.error ?? "Could not create the key.");
     setFresh({ key: d.key, webhookSecret: d.webhookSecret, name: d.name });
     setName("");
+    await refresh();
+  }
+
+  async function rotate(id: string) {
+    setError("");
+    setAsking(null);
+    const r = await fetch(`/api/keys/${id}/rotate`, { method: "POST" });
+    if (!r.ok) setError((await r.json().catch(() => ({}))).error ?? "Could not rotate the secret.");
+    else setRotated(id);
     await refresh();
   }
 
@@ -75,11 +86,30 @@ export function KeyManager({ initial }: { initial: Key[] }) {
             {!k.revoked && (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
                 <span className="text-xs text-muted">
-                  Webhook secret <code className="ml-1 break-all font-mono">{k.webhookSecret}</code>
+                  {k.unreadable ? (
+                    "Webhook secret can no longer be read. Rotate it."
+                  ) : (
+                    <>
+                      Webhook secret <code className="ml-1 break-all font-mono">{k.webhookSecret}</code>
+                    </>
+                  )}
+                  {k.older && !k.unreadable && <span className="ml-2 text-faint">older shared secret, rotate to get your own</span>}
+                  {rotated === k.id && <span className="ml-2 text-good">New secret in place. Update your receiver.</span>}
                 </span>
-                <button type="button" className="text-sm text-bad underline-offset-4 hover:underline" onClick={() => revoke(k.id)}>
-                  Revoke
-                </button>
+                <span className="flex items-center gap-4">
+                  {asking === k.id ? (
+                    <button type="button" className="text-sm text-bad underline-offset-4 hover:underline" onClick={() => rotate(k.id)}>
+                      The old secret stops working now. Rotate
+                    </button>
+                  ) : (
+                    <button type="button" className="text-sm text-muted underline-offset-4 hover:underline" onClick={() => setAsking(k.id)}>
+                      Rotate webhook secret
+                    </button>
+                  )}
+                  <button type="button" className="text-sm text-bad underline-offset-4 hover:underline" onClick={() => revoke(k.id)}>
+                    Revoke
+                  </button>
+                </span>
               </div>
             )}
           </li>

@@ -60,6 +60,8 @@ describe("what the page shows is what the code measures", () => {
     const r = injectionRates();
     expect(r.benign.wronglyFlagged).toEqual([]);
     expect(r.fresh.wronglyFlagged).toEqual([]);
+    expect(r.fourth.wronglyFlagged).toEqual([]);
+    expect(r.fifth.wronglyFlagged).toEqual([]);
     expect(BENIGN.length + BENIGN_FRESH.length).toBeGreaterThanOrEqual(60);
   });
   it("coverage cells in the file are exactly what the simulation gives", () => {

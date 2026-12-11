@@ -80,7 +80,7 @@ export default async function Developers() {
 
         <section className="mt-10" aria-labelledby="hooks">
           <h2 id="hooks" className="border-b-[1.5px] border-pen/70 pb-2 font-display text-xl font-semibold">Webhook</h2>
-          <p className="mt-3 text-muted">One <code className="font-mono">session.completed</code> when the interview ends. It holds scores and ranges, not the transcript. Three tries, backing off 2 s then 4 s; a refusal such as 404 stops at once. The header is <code className="font-mono">Rehearse-Signature: t=…,v1=…</code>.</p>
+          <p className="mt-3 text-muted">One <code className="font-mono">session.completed</code> when the interview ends. It holds scores and ranges, not the transcript. Three tries, backing off 2 s then 4 s; a refusal such as 404 stops at once. The header is <code className="font-mono">Rehearse-Signature: t=…,v1=…</code>. Each key signs with its own random secret, shown beside the key. Rotate it there; the old one stops working at once, so update your receiver first. Keys made before this change still sign with an older shared secret until rotated.</p>
           <Code>{VERIFY}</Code>
         </section>
 

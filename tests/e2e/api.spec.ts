@@ -98,7 +98,8 @@ test("the public API refuses bad keys, other tenants and cross-site browsers", a
 });
 
 test("guests cannot make keys, and a revoked key stops working", async ({ page }) => {
-  await page.request.post("/api/auth/guest");
+  // Its own client address, so the ten-a-minute guest limit that the rest of the suite shares cannot starve it.
+  expect((await page.request.post("/api/auth/guest", { headers: { "x-forwarded-for": "198.51.100.7" } })).status()).toBe(201);
   expect((await page.request.post("/api/keys", { data: { name: "x" } })).status()).toBe(403);
   const api = await pwRequest.newContext({ baseURL: BASE });
   const extra = (await (await A.ctx.post("/api/keys", { data: { name: "short-lived" } })).json()) as { id: string; key: string };
@@ -176,4 +177,22 @@ test("a mentor makes one invite link, two people start it, and the mentor sees a
   await expect(lp.getByText("closed or full")).toBeVisible();
   await late.close();
   await mentor.close();
+});
+
+test("a webhook secret can be rotated by its owner and by nobody else", async () => {
+  const listed = (await (await A.ctx.get("/api/keys")).json()).keys as { id: string; webhookSecret: string; older: boolean }[];
+  const mine = listed.find((k) => k.webhookSecret === A.webhookSecret)!;
+  expect(mine.older).toBe(false);
+  expect((await B.ctx.post(`/api/keys/${mine.id}/rotate`)).status()).toBe(404);
+  const stranger = await pwRequest.newContext({ baseURL: BASE });
+  expect([401, 403]).toContain((await stranger.post(`/api/keys/${mine.id}/rotate`)).status());
+  await stranger.dispose();
+  const r = await A.ctx.post(`/api/keys/${mine.id}/rotate`);
+  expect(r.status()).toBe(200);
+  const next = (await r.json()) as { webhookSecret: string };
+  expect(next.webhookSecret).toMatch(/^whsec_[0-9a-f]{64}$/);
+  expect(next.webhookSecret).not.toBe(A.webhookSecret);
+  const after = ((await (await A.ctx.get("/api/keys")).json()).keys as { id: string; webhookSecret: string }[]).find((k) => k.id === mine.id)!;
+  expect(after.webhookSecret).toBe(next.webhookSecret);
+  A.webhookSecret = next.webhookSecret; // the webhook tests after this one sign with the new secret
 });

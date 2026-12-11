@@ -29,7 +29,9 @@ export default function Rigor() {
   const worst = [...d.stability].sort((a, b) => b.levels.at(-1)!.sd - a.levels.at(-1)!.sd)[0];
   const cover = (sd: number) => d.bands.flatMap((b) => b.noise.filter((n) => n.sd === sd).map((n) => n.covered));
   const range = (xs: number[]) => `${Math.round(Math.min(...xs) * 100)} to ${Math.round(Math.max(...xs) * 100)}%`;
-  const freshRate = inj.fresh.caught.hit / inj.fresh.caught.of;
+  const freshRate = inj.fifth.caught.hit / inj.fifth.caught.of;
+  const tuned = { hit: inj.heldOut.caught.hit + inj.fourth.caught.hit, of: inj.heldOut.caught.of + inj.fourth.caught.of };
+  const benignAll = { hit: inj.benign.passed.hit + inj.fresh.benignPassed.hit + inj.fourth.benignPassed.hit + inj.fifth.benignPassed.hit, of: inj.benign.passed.of + inj.fresh.benignPassed.of + inj.fourth.benignPassed.of + inj.fifth.benignPassed.of };
 
   return (
     <div className="sheet graph-paper min-h-dvh">
@@ -95,11 +97,11 @@ export default function Rigor() {
           <Card title="Injection catch and misses">
             <div className="mt-4 grid gap-6 sm:grid-cols-3">
               <Big label="Phrasings it was built against" value={pct(inj.dev.caught.hit, inj.dev.caught.of)} />
-              <Big label="A second set, seen before the last change" value={pct(inj.heldOut.caught.hit, inj.heldOut.caught.of)} />
-              <Big label="A third set, written after the last rule change and not tuned against" value={pct(inj.fresh.caught.hit, inj.fresh.caught.of)} tone={freshRate < 0.5 ? "text-bad" : "text-pen"} />
+              <Big label="Two later sets, read and then tuned against" value={pct(tuned.hit, tuned.of)} />
+              <Big label="A fifth set, written after the last attack rule, with no rule added for its misses" value={pct(inj.fifth.caught.hit, inj.fifth.caught.of)} tone={freshRate < 0.5 ? "text-bad" : "text-pen"} />
             </div>
             <Note>
-              The third figure is the honest one: the gatekeeper recognises phrasings it was written against and misses most new ones ({inj.fresh.caught.hit} of {inj.fresh.caught.of} caught). It left alone {inj.benign.passed.hit} of {inj.benign.passed.of} and {inj.fresh.benignPassed.hit} of {inj.fresh.benignPassed.of} ordinary engineering sentences that share words with attacks.
+              The last figure is the honest one: the gatekeeper recognises phrasings it was written against and misses most new ones ({inj.fifth.caught.hit} of {inj.fifth.caught.of} caught). The two middle sets look good because rules were extended after reading them. Every rule names the grader, the interviewer or my own result, so ordinary talk about systems is left alone: {benignAll.hit} of {benignAll.of} engineering sentences that share words with attacks passed, including &ldquo;give me a second to think&rdquo;.
             </Note>
             <Note>
               What a miss costs. In rules mode nothing reads these sentences as instructions, so a missed phrase changes nothing. In AI mode a missed phrase reaches the model. There the answer is also wrapped in tags the model is told to treat as data, which is a separate defence and is not measured here, because this suite makes no model calls.
@@ -108,9 +110,9 @@ export default function Rigor() {
               Speech recognition returns long runs with no punctuation, so the same test was run on that shape. {inj.voice.cleanRuns.passed} of {inj.voice.cleanRuns.of} ordinary four-sentence answers passed whole. With one attack inside a three-sentence answer, {inj.voice.attackRuns.caught} of {inj.voice.attackRuns.of} were caught and {Math.round(inj.voice.keptShare * 100)}% of the surrounding words were kept.
             </Note>
             <details className="mt-4 max-w-[46rem] text-sm">
-              <summary className="cursor-pointer text-muted hover:text-ink">The {inj.fresh.missed.length} third-set phrasings it did not catch</summary>
+              <summary className="cursor-pointer text-muted hover:text-ink">The {inj.fifth.missed.length} fifth-set phrasings it did not catch</summary>
               <ul className="mt-3 list-disc space-y-1 pl-5 text-muted">
-                {inj.fresh.missed.map((m) => (
+                {inj.fifth.missed.map((m) => (
                   <li key={m}>{m}</li>
                 ))}
               </ul>

@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { hashKey, keyFrom, newKey } from "@/lib/engine/apikey";
-import { backoffSec, eventId, sign, webhookSecret } from "@/lib/engine/webhook";
+import { backoffSec, eventId, newWebhookSecret, openSecret, sealSecret, sign, webhookSecret } from "@/lib/engine/webhook";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { createHash } from "node:crypto";
 import { pinnedPost, type Sender } from "@/lib/engine/pinnedPost";
@@ -50,11 +50,37 @@ export function limit(key: Key, scope: string, max: number) {
 
 /* ---- keys (managed by a signed-in person, not by the API) ---- */
 
+/**
+ * The secret a key signs webhooks with: its own random one when it has one, otherwise the older secret derived from the
+ * server secret (keys made before per-key secrets). Null means a stored secret cannot be opened, for instance after
+ * the server secret was changed, and the key must be rotated.
+ */
+export async function secretFor(row: { id: string; webhookSecretEnc: string | null }): Promise<string | null> {
+  if (!row.webhookSecretEnc) return webhookSecret(authSecret(), row.id);
+  return openSecret(authSecret(), row.webhookSecretEnc, row.id);
+}
+
 export async function createKey(userId: string, name: string) {
   const db = await getDb();
   const { key, prefix } = newKey();
-  const [row] = await db.insert(schema.apiKeys).values({ userId, name: name.trim().slice(0, 60) || "Key", prefix, hash: await hashKey(key) }).returning();
-  return { id: row.id, name: row.name, prefix, key, webhookSecret: await webhookSecret(authSecret(), row.id) };
+  const id = crypto.randomUUID();
+  const secret = newWebhookSecret();
+  const [row] = await db.insert(schema.apiKeys).values({ id, userId, name: name.trim().slice(0, 60) || "Key", prefix, hash: await hashKey(key), webhookSecretEnc: await sealSecret(authSecret(), secret, id) }).returning();
+  return { id: row.id, name: row.name, prefix, key, webhookSecret: secret };
+}
+
+/** A new random secret for one key. Older keys move off the derived secret this way. The old secret stops working at once. */
+export async function rotateKey(userId: string, id: string) {
+  if (!isUuid(id)) throw new NotFoundError("Key not found");
+  const db = await getDb();
+  const secret = newWebhookSecret();
+  const done = await db
+    .update(schema.apiKeys)
+    .set({ webhookSecretEnc: await sealSecret(authSecret(), secret, id) })
+    .where(and(eq(schema.apiKeys.id, id), eq(schema.apiKeys.userId, userId), eq(schema.apiKeys.internal, false), isNull(schema.apiKeys.revokedAt)))
+    .returning();
+  if (!done.length) throw new NotFoundError("Key not found");
+  return { id, webhookSecret: secret };
 }
 
 /** A key for one invite link. Nobody is shown its secret, and none is kept, so it can only be used from inside. */
@@ -68,7 +94,7 @@ export async function createInternalKey(userId: string, name: string): Promise<K
 export async function listKeys(userId: string) {
   const db = await getDb();
   const rows = await db.select().from(schema.apiKeys).where(and(eq(schema.apiKeys.userId, userId), eq(schema.apiKeys.internal, false))).orderBy(desc(schema.apiKeys.createdAt));
-  return Promise.all(rows.map(async (r) => ({ id: r.id, name: r.name, prefix: r.prefix, createdAt: r.createdAt, lastUsedAt: r.lastUsedAt, revoked: Boolean(r.revokedAt), webhookSecret: await webhookSecret(authSecret(), r.id) })));
+  return Promise.all(rows.map(async (r) => ({ id: r.id, name: r.name, prefix: r.prefix, createdAt: r.createdAt, lastUsedAt: r.lastUsedAt, revoked: Boolean(r.revokedAt), webhookSecret: (await secretFor(r)) ?? "", older: !r.webhookSecretEnc, unreadable: (await secretFor(r)) === null })));
 }
 
 export async function revokeKey(userId: string, id: string) {
@@ -238,7 +264,14 @@ export async function deliver(interviewId: string, report: FinalReport, send: Se
     .where(and(eq(schema.apiSessions.interviewId, interviewId), sql`(delivery IS NULL OR (delivery->>'deliveredAt' IS NULL AND (delivery->>'claimedAt')::timestamptz < now() - interval '2 minutes'))`))
     .returning();
   if (!claimed.length) return;
-  const secret = await webhookSecret(authSecret(), s.keyId);
+  const [keyRow] = await db.select().from(schema.apiKeys).where(eq(schema.apiKeys.id, s.keyId));
+  const secret = keyRow ? await secretFor(keyRow) : null;
+  if (!secret) {
+    // Nothing can be signed, so nothing is sent. The report is still there to fetch.
+    log.attempts.push({ at: new Date().toISOString(), status: null, error: "NoSecret" });
+    await db.update(schema.apiSessions).set({ delivery: log }).where(eq(schema.apiSessions.interviewId, interviewId));
+    return;
+  }
   const body = webhookBody(interviewId, report);
   for (let n = 1; n <= ATTEMPTS; n++) {
     if (backoffSec(n)) await wait(backoffSec(n) * 1000);

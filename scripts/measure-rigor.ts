@@ -74,4 +74,6 @@ console.log("injection dev", injection.dev.caught, "held out", injection.heldOut
 console.log("FRESH", injection.fresh.caught, "benign", injection.fresh.benignPassed);
 console.log("fresh missed:", injection.fresh.missed, "fresh wrongly flagged:", injection.fresh.wronglyFlagged);
 console.log("dev missed:", injection.dev.missed);
+console.log("FIFTH", injection.fifth.caught, "benign", injection.fifth.benignPassed, "wrongly", injection.fifth.wronglyFlagged);
+console.log("FOURTH", injection.fourth.caught, "benign", injection.fourth.benignPassed, "wrongly", injection.fourth.wronglyFlagged);
 console.log("bands", bands.map((b) => `${b.answers}: ${b.noise.map((n) => `${(n.covered * 100).toFixed(0)}%`).join("/")}`).join("  "));

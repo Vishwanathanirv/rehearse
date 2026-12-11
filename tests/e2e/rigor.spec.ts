@@ -5,12 +5,12 @@ test("the rigor page is public and shows what was measured, including the bad nu
   await page.goto("/rigor");
   await expect(page.getByRole("heading", { name: "How well Arjun holds up" })).toBeVisible();
   for (const h of ["Decision speed", "Grade stability", "Injection catch and misses", "Range coverage and known limits"]) await expect(page.getByRole("heading", { name: h })).toBeVisible();
-  await expect(page.getByText(`${data.injection.fresh.caught.hit} of ${data.injection.fresh.caught.of} caught`)).toBeVisible();
+  await expect(page.getByText(`${data.injection.fifth.caught.hit} of ${data.injection.fifth.caught.of} caught`)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Known limits", exact: true })).toBeVisible();
   await expect(page.getByText(`Measured on ${data.generated}`)).toBeVisible();
   await expect(page.getByText("npm run rigor")).toBeVisible();
   await page.getByText(/phrasings it did not catch/).click();
-  await expect(page.getByText(data.injection.fresh.missed[0])).toBeVisible();
+  await expect(page.getByText(data.injection.fifth.missed[0])).toBeVisible();
 });
 
 test("it is linked from the footer, not the header, and the header is short", async ({ page }) => {

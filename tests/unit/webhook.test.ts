@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hashKey, keyFrom, newKey, KEY_PREFIX } from "@/lib/engine/apikey";
-import { backoffSec, eventId, sign, verify, webhookSecret } from "@/lib/engine/webhook";
+import { backoffSec, eventId, newWebhookSecret, openSecret, sealSecret, sign, verify, webhookSecret } from "@/lib/engine/webhook";
 import { checkWebhookUrl, privateAddress, resolvesPublic } from "@/lib/engine/webhookUrl";
 
 const BODY = JSON.stringify({ id: "evt_1", type: "session.completed", data: { overall: 71 } });
@@ -132,5 +132,32 @@ describe("the connection itself", () => {
   it("will not connect to a name that points inside the network, whatever it was checked as", async () => {
     const { pinnedPost } = await import("@/lib/engine/pinnedPost");
     await expect(pinnedPost("https://localhost/hook", { headers: {}, body: "{}" })).rejects.toMatchObject({ message: "NotPublic" });
+  });
+});
+
+describe("per-key secrets", () => {
+  it("are random, long and different every time", () => {
+    const a = newWebhookSecret();
+    expect(a).toMatch(/^whsec_[0-9a-f]{64}$/);
+    expect(newWebhookSecret()).not.toBe(a);
+  });
+  it("seal and open, and the sealed text does not contain the secret", async () => {
+    const s = newWebhookSecret();
+    const sealed = await sealSecret("server-secret", s, "key-1");
+    expect(sealed).toMatch(/^v1\.[\w-]+\.[\w-]+$/);
+    expect(sealed).not.toContain(s.slice(6));
+    expect(await openSecret("server-secret", sealed, "key-1")).toBe(s);
+  });
+  it("seal differently each time (a fresh random start each time)", async () => {
+    const s = newWebhookSecret();
+    expect(await sealSecret("server-secret", s, "key-1")).not.toBe(await sealSecret("server-secret", s, "key-1"));
+  });
+  it("do not open with another server secret, on another key, or when damaged", async () => {
+    const sealed = await sealSecret("server-secret", newWebhookSecret(), "key-1");
+    expect(await openSecret("other-server-secret", sealed, "key-1")).toBeNull();
+    expect(await openSecret("server-secret", sealed, "key-2")).toBeNull();
+    expect(await openSecret("server-secret", sealed.slice(0, -4) + "AAAA", "key-1")).toBeNull();
+    expect(await openSecret("server-secret", "garbage", "key-1")).toBeNull();
+    expect(await openSecret("server-secret", "", "key-1")).toBeNull();
   });
 });

@@ -56,7 +56,34 @@ describe("keys", () => {
   });
   it("gives each key its own webhook secret", () => {
     expect(keyA.webhookSecret).not.toBe(keyB.webhookSecret);
-    expect(keyA.webhookSecret).toMatch(/^whsec_/);
+    expect(keyA.webhookSecret).toMatch(/^whsec_[0-9a-f]{64}$/);
+  });
+  it("keeps the secret encrypted at rest, and not derivable from the key id", async () => {
+    const { getDb, schema } = await import("@/lib/db");
+    const rows = await (await getDb()).select().from(schema.apiKeys);
+    expect(JSON.stringify(rows)).not.toContain(keyA.webhookSecret);
+    const { webhookSecret } = await import("@/lib/engine/webhook");
+    expect(keyA.webhookSecret).not.toBe(await webhookSecret(process.env.AUTH_SECRET ?? "", keyA.id));
+    expect((await v1.listKeys(ownerA)).find((k) => k.id === keyA.id)).toMatchObject({ webhookSecret: keyA.webhookSecret, older: false, unreadable: false });
+  });
+  it("keeps signing for a key made before per-key secrets, then moves it onto its own secret when rotated", async () => {
+    const { getDb, schema } = await import("@/lib/db");
+    const { webhookSecret } = await import("@/lib/engine/webhook");
+    const { authSecret } = await import("@/lib/auth/token");
+    const { eq } = await import("drizzle-orm");
+    const old = await v1.createKey(ownerA, "legacy");
+    await (await getDb()).update(schema.apiKeys).set({ webhookSecretEnc: null }).where(eq(schema.apiKeys.id, old.id));
+    const legacy = await webhookSecret(authSecret(), old.id);
+    let row = (await v1.listKeys(ownerA)).find((k) => k.id === old.id)!;
+    expect(row).toMatchObject({ webhookSecret: legacy, older: true });
+    await expect(v1.rotateKey(ownerB, old.id)).rejects.toThrow();
+    const moved = await v1.rotateKey(ownerA, old.id);
+    expect(moved.webhookSecret).toMatch(/^whsec_[0-9a-f]{64}$/);
+    expect(moved.webhookSecret).not.toBe(legacy);
+    row = (await v1.listKeys(ownerA)).find((k) => k.id === old.id)!;
+    expect(row).toMatchObject({ webhookSecret: moved.webhookSecret, older: false });
+    await v1.revokeKey(ownerA, old.id);
+    await expect(v1.rotateKey(ownerA, old.id)).rejects.toThrow();
   });
 });
 
