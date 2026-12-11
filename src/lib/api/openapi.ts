@@ -14,10 +14,10 @@ export const OPENAPI = {
     "/v1/sessions": {
       post: {
         summary: "Create an interview session",
-        description: "Returns a candidateUrl to open in the candidate's browser, or drive the interview yourself with /turns. Send an Idempotency-Key to make retries safe.",
+        description: "Returns a candidateUrl to open in the candidate's browser, or drive the interview yourself with /turns. Send an Idempotency-Key to make retries safe. Reusing a key with a different request returns 422 idempotency_mismatch.",
         parameters: [{ name: "Idempotency-Key", in: "header", required: false, schema: { type: "string", maxLength: 64 } }],
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CreateSession" } } } },
-        responses: { "201": ok("Session", "Created"), "200": ok("Session", "Same Idempotency-Key as an earlier call"), "400": err, "401": err, "429": err },
+        responses: { "201": ok("Session", "Created"), "200": ok("Session", "Same Idempotency-Key and the same request as an earlier call"), "400": err, "401": err, "422": err, "429": err },
       },
     },
     "/v1/sessions/{id}": { get: { summary: "Read a session", parameters: [idParam], responses: { "200": ok("Session"), "401": err, "404": err } } },

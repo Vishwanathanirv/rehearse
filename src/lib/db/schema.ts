@@ -112,7 +112,8 @@ export const apiSessions = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     idempotencyKey: text("idempotency_key"),
     webhookUrl: text("webhook_url"),
-    delivery: jsonb("delivery").$type<{ eventId: string; attempts: { at: string; status: number | null; error?: string }[]; deliveredAt: string | null } | null>(),
+    requestHash: text("request_hash"),
+    delivery: jsonb("delivery").$type<{ eventId: string; claimedAt?: string; attempts: { at: string; status: number | null; error?: string }[]; deliveredAt: string | null } | null>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("api_sessions_idem_idx").on(t.keyId, t.idempotencyKey)],
@@ -174,6 +175,7 @@ CREATE TABLE IF NOT EXISTS api_sessions (
   delivery jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE api_sessions ADD COLUMN IF NOT EXISTS request_hash text;
 CREATE UNIQUE INDEX IF NOT EXISTS api_sessions_idem_idx ON api_sessions (key_id, idempotency_key);
 
 CREATE TABLE IF NOT EXISTS scratch_notes (

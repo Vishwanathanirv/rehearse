@@ -79,6 +79,28 @@ describe("sessions", () => {
     expect(two.session.id).toBe(one.session.id);
     expect(three.session.id).not.toBe(one.session.id);
     await expect(v1.createSession(k, { ...base }, "x".repeat(65), "https://rehearse.test")).rejects.toMatchObject({ status: 400 });
+    // The same key with a different request is a mistake, so it is refused rather than answered with the old session.
+    await expect(v1.createSession(k, { ...base, role: base.role === "backend" ? "frontend" : "backend" }, "order-1", "https://rehearse.test")).rejects.toMatchObject({ status: 422, code: "idempotency_mismatch" });
+    const again = await v1.createSession(k, { ...base }, "order-1", "https://rehearse.test");
+    expect(again.session.id).toBe(one.session.id);
+  }, 60_000);
+
+  it("sends a completed session's webhook once even when two finishes arrive together", async () => {
+    const k = await v1.authenticate(req(keyA.key));
+    const { session } = await v1.createSession(k, { ...base, totalQuestions: 3, webhookUrl: "https://hooks.example.com/race" }, null, "https://rehearse.test");
+    await v1.answerTurn(k, session.id, { answer: "I would measure first.", durationSec: 5 });
+    await v1.finish(k, session.id);
+    const { getDb, schema } = await import("@/lib/db");
+    const { eq } = await import("drizzle-orm");
+    const [iv] = await (await getDb()).select().from(schema.interviews).where(eq(schema.interviews.id, session.id));
+    let sent = 0;
+    const slow = vi.fn(async () => {
+      sent++;
+      await new Promise((r) => setTimeout(r, 40));
+      return { status: 200 };
+    });
+    await Promise.all([v1.deliver(session.id, iv.report!, slow, undefined, publicDns), v1.deliver(session.id, iv.report!, slow, undefined, publicDns), v1.deliver(session.id, iv.report!, slow, undefined, publicDns)]);
+    expect(sent).toBe(1);
   }, 60_000);
 
   it("keeps one tenant's sessions out of another's hands", async () => {

@@ -33,11 +33,14 @@ function equal(a: string, b: string): boolean {
 export type Verdict = { ok: true } | { ok: false; reason: "malformed" | "stale" | "mismatch" };
 
 export async function verify(secret: string, header: string | null | undefined, body: string, now: number = Math.floor(Date.now() / 1000), toleranceSec = 300): Promise<Verdict> {
-  const parts = Object.fromEntries((header ?? "").split(",").map((p) => p.trim().split("=", 2) as [string, string]));
-  const t = Number(parts.t);
-  if (!Number.isInteger(t) || !parts.v1) return { ok: false, reason: "malformed" };
+  // Several v1 values are allowed, so a secret can be rotated: a receiver accepts the event if any one of them matches.
+  const pairs = (header ?? "").split(",").map((p) => p.trim()).map((p) => [p.slice(0, p.indexOf("=")), p.slice(p.indexOf("=") + 1)] as const);
+  const t = Number(pairs.find(([k]) => k === "t")?.[1]);
+  const sigs = pairs.filter(([k, v]) => k === "v1" && v).map(([, v]) => v);
+  if (!Number.isInteger(t) || !sigs.length) return { ok: false, reason: "malformed" };
   if (Math.abs(now - t) > toleranceSec) return { ok: false, reason: "stale" };
-  return equal(await hmac(secret, `${t}.${body}`), parts.v1) ? { ok: true } : { ok: false, reason: "mismatch" };
+  const want = await hmac(secret, `${t}.${body}`);
+  return sigs.some((s) => equal(want, s)) ? { ok: true } : { ok: false, reason: "mismatch" };
 }
 
 /** Seconds to wait before attempt n (1 is the first try). Doubles, capped. */

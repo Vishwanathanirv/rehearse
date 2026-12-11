@@ -115,3 +115,22 @@ describe("addresses a name can point to", () => {
     expect(await resolvesPublic("127.0.0.1.nip.io", async () => ["127.0.0.1"])).toBe(false);
   });
 });
+
+describe("signatures during a rotation", () => {
+  it("accepts an event if any one of several v1 values matches, and refuses when none does", async () => {
+    const body = '{"a":1}';
+    const t = 1_700_000_000;
+    const good = (await sign("whsec_new", body, t)).split("v1=")[1];
+    expect(await verify("whsec_new", `t=${t},v1=deadbeef,v1=${good}`, body, t)).toEqual({ ok: true });
+    expect(await verify("whsec_new", `t=${t},v1=${good},v1=deadbeef`, body, t)).toEqual({ ok: true });
+    expect(await verify("whsec_new", `t=${t},v1=deadbeef,v1=cafe`, body, t)).toEqual({ ok: false, reason: "mismatch" });
+    expect(await verify("whsec_new", `t=${t}`, body, t)).toEqual({ ok: false, reason: "malformed" });
+  });
+});
+
+describe("the connection itself", () => {
+  it("will not connect to a name that points inside the network, whatever it was checked as", async () => {
+    const { pinnedPost } = await import("@/lib/engine/pinnedPost");
+    await expect(pinnedPost("https://localhost/hook", { headers: {}, body: "{}" })).rejects.toMatchObject({ message: "NotPublic" });
+  });
+});

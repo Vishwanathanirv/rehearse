@@ -1,10 +1,12 @@
 import "server-only";
 import { after } from "next/server";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { hashKey, keyFrom, newKey } from "@/lib/engine/apikey";
 import { backoffSec, eventId, sign, webhookSecret } from "@/lib/engine/webhook";
 import { lookup as dnsLookup } from "node:dns/promises";
+import { createHash } from "node:crypto";
+import { pinnedPost, type Sender } from "@/lib/engine/pinnedPost";
 import { checkWebhookUrl, resolvesPublic } from "@/lib/engine/webhookUrl";
 import { authSecret, signEmbed } from "@/lib/auth/token";
 import { getDb, schema } from "@/lib/db";
@@ -111,8 +113,11 @@ const candidateUrl = async (interviewId: string, candidateId: string, origin: st
 export async function createSession(key: Key, input: z.infer<typeof CreateSession>, idem: string | null, origin: string) {
   if (idem !== null && (idem.length < 1 || idem.length > 64)) throw new ApiError(400, "invalid_request", "Idempotency-Key must be 1 to 64 characters.");
   const db = await getDb();
+  // The same key must mean the same request. A different body under a used key is a mistake worth refusing, not hiding.
+  const requestHash = createHash("sha256").update(JSON.stringify(Object.fromEntries(Object.entries(input).sort(([a], [b]) => a.localeCompare(b))))).digest("hex");
   if (idem) {
-    const [prior] = await db.select({ id: schema.apiSessions.interviewId }).from(schema.apiSessions).where(and(eq(schema.apiSessions.keyId, key.id), eq(schema.apiSessions.idempotencyKey, idem)));
+    const [prior] = await db.select({ id: schema.apiSessions.interviewId, hash: schema.apiSessions.requestHash }).from(schema.apiSessions).where(and(eq(schema.apiSessions.keyId, key.id), eq(schema.apiSessions.idempotencyKey, idem)));
+    if (prior && prior.hash && prior.hash !== requestHash) throw new ApiError(422, "idempotency_mismatch", "That Idempotency-Key was used with a different request. Use a new key for a new session.");
     if (prior) return { replay: true, session: await shape(await load(key, prior.id), origin) };
   }
   let webhookUrl: string | null = null;
@@ -126,7 +131,7 @@ export async function createSession(key: Key, input: z.infer<typeof CreateSessio
   const cfg: InterviewConfig = { role: input.role, level: input.level, focus: input.focus, totalQuestions: input.totalQuestions, strictness: input.strictness, ...(targets.length ? { targets } : {}) };
   const iv = await createInterview(candidate.id, cfg);
   try {
-    await db.insert(schema.apiSessions).values({ interviewId: iv.id, keyId: key.id, candidateId: candidate.id, idempotencyKey: idem, webhookUrl });
+    await db.insert(schema.apiSessions).values({ interviewId: iv.id, keyId: key.id, candidateId: candidate.id, idempotencyKey: idem, webhookUrl, requestHash });
   } catch {
     // Two calls with the same Idempotency-Key raced: return the one that won.
     await db.delete(schema.users).where(eq(schema.users.id, candidate.id));
@@ -211,14 +216,22 @@ export function webhookBody(sessionId: string, report: FinalReport, origin: stri
 const publicLookup = async (host: string) => (await dnsLookup(host, { all: true })).map((r) => r.address);
 
 /** Sends session.completed, retrying with a backoff inside this request's time budget, and records every attempt. */
-export async function deliver(interviewId: string, report: FinalReport, send: typeof fetch = fetch, wait: (ms: number) => Promise<void> = sleep, lookup: (h: string) => Promise<string[]> = publicLookup) {
+export async function deliver(interviewId: string, report: FinalReport, send: Sender = pinnedPost, wait: (ms: number) => Promise<void> = sleep, lookup: (h: string) => Promise<string[]> = publicLookup) {
   const db = await getDb();
   const [s] = await db.select().from(schema.apiSessions).where(eq(schema.apiSessions.interviewId, interviewId));
   if (!s?.webhookUrl || s.delivery?.deliveredAt) return;
+  const id = eventId("session.completed", interviewId);
+  const log: NonNullable<typeof s.delivery> = { eventId: id, claimedAt: new Date().toISOString(), attempts: [], deliveredAt: null };
+  // Claim the delivery first, in one statement, so two requests finishing together cannot both send it. A claim
+  // that has sat for two minutes without a result is treated as abandoned (the function was stopped) and taken over.
+  const claimed = await db
+    .update(schema.apiSessions)
+    .set({ delivery: log })
+    .where(and(eq(schema.apiSessions.interviewId, interviewId), sql`(delivery IS NULL OR (delivery->>'deliveredAt' IS NULL AND (delivery->>'claimedAt')::timestamptz < now() - interval '2 minutes'))`))
+    .returning();
+  if (!claimed.length) return;
   const secret = await webhookSecret(authSecret(), s.keyId);
   const body = webhookBody(interviewId, report);
-  const id = eventId("session.completed", interviewId);
-  const log: NonNullable<typeof s.delivery> = { eventId: id, attempts: [], deliveredAt: null };
   for (let n = 1; n <= ATTEMPTS; n++) {
     if (backoffSec(n)) await wait(backoffSec(n) * 1000);
     const at = new Date().toISOString();
@@ -229,9 +242,6 @@ export async function deliver(interviewId: string, report: FinalReport, send: ty
         break;
       }
       const res = await send(s.webhookUrl, {
-        method: "POST",
-        redirect: "manual",
-        signal: AbortSignal.timeout(8000),
         headers: { "Content-Type": "application/json", "User-Agent": "Rehearse-Webhooks/1", "Rehearse-Signature": await sign(secret, body), "Rehearse-Event-Id": id },
         body,
       });
