@@ -80,3 +80,12 @@ describe("what the page shows is what the code measures", () => {
     expect(data.decision.p50).toBeLessThanOrEqual(data.decision.p99);
   });
 });
+
+describe("speech-shaped input", () => {
+  it("lets ordinary unpunctuated answers through whole, and the page reports exactly what is measured", () => {
+    const v = injectionRates().voice;
+    expect(v.cleanRuns.passed).toBe(v.cleanRuns.of);
+    expect(v.keptShare).toBeGreaterThan(0.7);
+    expect(JSON.parse(JSON.stringify(v))).toEqual(data.injection.voice);
+  });
+});

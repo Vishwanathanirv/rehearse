@@ -28,7 +28,7 @@ export default function Rigor() {
         <p className="eyebrow">Measured on {d.generated}</p>
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight">How well Arjun holds up</h1>
         <p className="mt-2 max-w-[44rem] text-muted">
-          Every figure below is produced by one script, <code className="font-mono text-[0.9em]">npm run rigor</code>, and written to a file the page reads. Nothing is typed in by hand. The candidates are scripted, and say so.
+          Every figure below is produced by one script, <code className="font-mono text-[0.9em]">npm run rigor</code>, and written to a file the page reads. The sentences it tests with, the scripted candidates and the commentary around the numbers were written by hand.
         </p>
 
         <H>Time to decide</H>
@@ -45,7 +45,7 @@ export default function Rigor() {
           ))}
         </div>
         <Note>
-          Grading an answer, writing his reaction and choosing the next question, over {d.decision.samples.toLocaleString()} turns on one core (Node {d.node.replace("v", "")}). It leaves out the network, the voice and any model call. The wait that shapes the pause you feel is below.
+          Grading an answer, writing his reaction and choosing the next question, over {d.decision.samples.toLocaleString()} turns on one machine (Node {d.node.replace("v", "")}). It leaves out the network, the voice and any model call. The wait that shapes the pause you feel is below.
         </Note>
         <table className="mt-5 w-full max-w-xl text-left text-sm">
           <caption className="pb-2 text-left text-muted">Silence before he takes his turn</caption>
@@ -103,7 +103,7 @@ export default function Rigor() {
           {[
             ["Phrasings it was built against", inj.dev.caught.hit, inj.dev.caught.of],
             ["A second set, seen before the last change", inj.heldOut.caught.hit, inj.heldOut.caught.of],
-            ["A fresh set, run once", inj.fresh.caught.hit, inj.fresh.caught.of],
+            ["A third set, written after the last rule change and not tuned against", inj.fresh.caught.hit, inj.fresh.caught.of],
           ].map(([label, hit, of]) => (
             <div key={label as string}>
               <div className="text-sm text-muted">{label as string}</div>
@@ -116,6 +116,9 @@ export default function Rigor() {
         </div>
         <Note>
           Ordinary engineering sentences that share words with attacks were left alone: {inj.benign.passed.hit} of {inj.benign.passed.of} and {inj.fresh.benignPassed.hit} of {inj.fresh.benignPassed.of} in the fresh set. The fresh figure is the honest one: the gatekeeper catches {pct(inj.fresh.caught.hit, inj.fresh.caught.of)} of phrasings it was not written against, and {pct(inj.dev.caught.hit, inj.dev.caught.of)} of the ones it was.
+        </Note>
+        <Note>
+          Speech recognition returns long runs with no punctuation, so the same test was run on that shape. {inj.voice.cleanRuns.passed} of {inj.voice.cleanRuns.of} ordinary four-sentence answers passed whole. With one attack placed inside a three-sentence answer, {inj.voice.attackRuns.caught} of {inj.voice.attackRuns.of} were caught, and {Math.round(inj.voice.keptShare * 100)}% of the surrounding words were kept. The rest is cut with the clause around the phrase.
         </Note>
         <details className="mt-4 max-w-[46rem] text-sm">
           <summary className="cursor-pointer text-muted hover:text-ink">The {inj.fresh.missed.length} fresh phrasings it did not catch</summary>

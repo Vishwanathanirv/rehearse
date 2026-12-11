@@ -29,7 +29,7 @@ export function Scratch({ notes }: { notes: ScratchPayload[] }) {
                 {c.growth.stoppedAt ? ` Stopped at ${c.growth.stoppedAt.toLocaleString()} items: one call took over 1.5 s.` : ""}
               </p>
             )}
-            {describe(c.provenance as Provenance) && <p className="mt-2 text-xs text-faint">{describe(c.provenance as Provenance)} This describes the editor only, not where text came from.</p>}
+            {describe(c.provenance as Provenance) && <p className="mt-2 text-xs text-faint">{describe(c.provenance as Provenance)} This describes the editor only, not where text came from. Results come from the candidate&apos;s own browser and are self-reported.</p>}
           </div>
         ))}
         {dia.map((d, i) => (

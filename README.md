@@ -12,7 +12,7 @@ Live: https://ai-mock-interviews-v2-gules.vercel.app (no sign-up)
 - Ends with a hiring-panel verdict against the bar for your level
 - Asks up to three follow-ups on a bare claim, such as an index: its cost, when it fails, what it saves in numbers
 - Every topic score shows a range and the exact words behind it, stamped by time, with how a senior answers it
-- Ignores instructions hidden in an answer, and blinds names and colleges before grading
+- Strips instructions aimed at the grader out of an answer. It catches the phrasings it knows, about a quarter of new ones (see `/rigor`). Names and colleges are blinded before grading
 - Watch a graded session with no sign-in: four scripted candidates, with the voice, the ladder and the ranges moving together, at `/replay`
 - An optional scratchpad on technical interviews: code that runs on your device against hidden tests with a measured growth class, and a diagram Arjun reads for single points of failure
 - An API and a drop-in button for companies to run it as a screen, at `/developers`

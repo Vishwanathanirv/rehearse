@@ -38,6 +38,8 @@ export function runTests(code: string, task: Task): Ran {
 }
 
 const BATCH_MAX = 4000;
+/** The most text one timing batch may copy at once, so an empty function on a large input cannot exhaust memory. */
+export const MAX_CLONED_CHARS = 8_000_000;
 
 export type Profile = { samples: Sample[]; stoppedAt: number | null; wrong: boolean };
 
@@ -79,7 +81,9 @@ export function profile(code: string, task: Task, now: () => number = () => perf
       break;
     }
     // Browser clocks tick in tenths of a millisecond, so a call that quick is timed in a batch and divided.
-    const k = t1 >= 1 ? 1 : Math.min(BATCH_MAX, Math.ceil(5 / Math.max(t1, 0.001)));
+    // Every call in a batch needs its own copy of the input, so the batch is also capped by how much that copies.
+    const weight = Math.max(1, JSON.stringify(base).length);
+    const k = t1 >= 1 ? 1 : Math.max(1, Math.min(BATCH_MAX, Math.ceil(5 / Math.max(t1, 0.001)), Math.floor(MAX_CLONED_CHARS / weight)));
     const times: number[] = [t1];
     for (let rep = 0; rep < 3 && times[0] <= slowMs; rep++) {
       const sets = Array.from({ length: k }, () => fresh(base));

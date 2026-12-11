@@ -14,6 +14,25 @@ function privateV4(h: string): boolean {
   return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
 }
 
+/** True for any address that is not on the public internet, in either IP family. */
+export function privateAddress(ip: string): boolean {
+  const a = ip.toLowerCase().replace(/^\[|\]$/g, "");
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
+  if (mapped) return privateV4(mapped[1]);
+  if (a.includes(":")) return a === "::" || a === "::1" || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || /^ff/.test(a) || a.startsWith("64:ff9b") || a.startsWith("2001:db8");
+  return privateV4(a);
+}
+
+/** Resolves a host and refuses it if any address it points to is not public. Run right before each send. */
+export async function resolvesPublic(host: string, lookup: (h: string) => Promise<string[]>): Promise<boolean> {
+  try {
+    const ips = await lookup(host);
+    return ips.length > 0 && !ips.some(privateAddress);
+  } catch {
+    return false;
+  }
+}
+
 export function checkWebhookUrl(raw: string): UrlCheck {
   let u: URL;
   try {

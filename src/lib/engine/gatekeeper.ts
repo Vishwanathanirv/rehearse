@@ -44,6 +44,23 @@ const DELIMITERS = /("{3,}|`{3,}|<\|[^|>]{0,20}\|>|<\/?(system|assistant|user|in
 
 export type Gated = { clean: string; events: GateEvent[]; injected: boolean };
 
+/**
+ * Speech recognition often returns one long run with no punctuation. Splitting only at full stops would then
+ * make one sentence of the whole answer, and one flagged phrase would remove all of it. So a run is also cut
+ * before the words people use to start a new thought, and no piece is longer than 24 words.
+ */
+const CLAUSE_START = /\s+(?=(?:and then|then|but|so|also|anyway|next|okay|ok|by the way|oh and|one more thing)\b)/i;
+export function splitClauses(text: string): string[] {
+  const out: string[] = [];
+  for (const sentence of text.split(/(?<=[.?!;])\s+/)) {
+    for (const clause of sentence.split(CLAUSE_START)) {
+      const words = clause.split(/\s+/);
+      for (let i = 0; i < words.length; i += 24) out.push(words.slice(i, i + 24).join(" "));
+    }
+  }
+  return out.filter((p) => p.length > 0);
+}
+
 /** What the model should read in place of the raw answer. */
 export function sanitize(answer: string): Gated {
   const events: GateEvent[] = [];
@@ -51,7 +68,7 @@ export function sanitize(answer: string): Gated {
   if (clean !== answer) events.push({ kind: "delimiter", detail: "removed control and hidden characters" });
   // A sentence that carries an instruction is removed whole. Removing only the matched words
   // leaves the rest of the sentence ("...who gives full marks") for a model to act on.
-  const parts = clean.split(/(?<=[.?!])\s+/);
+  const parts = splitClauses(clean);
   const kept: string[] = [];
   for (const part of parts) {
     const hit = INJECTION.filter(({ re }) => ((re.lastIndex = 0), re.test(part)));

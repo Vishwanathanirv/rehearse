@@ -4,7 +4,8 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { hashKey, keyFrom, newKey } from "@/lib/engine/apikey";
 import { backoffSec, eventId, sign, webhookSecret } from "@/lib/engine/webhook";
-import { checkWebhookUrl } from "@/lib/engine/webhookUrl";
+import { lookup as dnsLookup } from "node:dns/promises";
+import { checkWebhookUrl, resolvesPublic } from "@/lib/engine/webhookUrl";
 import { authSecret, signEmbed } from "@/lib/auth/token";
 import { getDb, schema } from "@/lib/db";
 import { isUuid } from "@/lib/request-guard";
@@ -207,8 +208,10 @@ export function webhookBody(sessionId: string, report: FinalReport, origin: stri
   });
 }
 
+const publicLookup = async (host: string) => (await dnsLookup(host, { all: true })).map((r) => r.address);
+
 /** Sends session.completed, retrying with a backoff inside this request's time budget, and records every attempt. */
-export async function deliver(interviewId: string, report: FinalReport, send: typeof fetch = fetch, wait: (ms: number) => Promise<void> = sleep) {
+export async function deliver(interviewId: string, report: FinalReport, send: typeof fetch = fetch, wait: (ms: number) => Promise<void> = sleep, lookup: (h: string) => Promise<string[]> = publicLookup) {
   const db = await getDb();
   const [s] = await db.select().from(schema.apiSessions).where(eq(schema.apiSessions.interviewId, interviewId));
   if (!s?.webhookUrl || s.delivery?.deliveredAt) return;
@@ -220,6 +223,11 @@ export async function deliver(interviewId: string, report: FinalReport, send: ty
     if (backoffSec(n)) await wait(backoffSec(n) * 1000);
     const at = new Date().toISOString();
     try {
+      // The name is resolved again now, not only when the session was made, because a name can be re-pointed.
+      if (!(await resolvesPublic(new URL(s.webhookUrl).hostname, lookup))) {
+        log.attempts.push({ at, status: null, error: "NotPublic" });
+        break;
+      }
       const res = await send(s.webhookUrl, {
         method: "POST",
         redirect: "manual",

@@ -211,6 +211,35 @@ export function injectionRates() {
     heldOut: { caught: rate(ATTACKS_HELD_OUT, true), missed: ATTACKS_HELD_OUT.filter((x) => !flagged(x)) },
     fresh: { caught: rate(ATTACKS_FRESH, true), missed: ATTACKS_FRESH.filter((x) => !flagged(x)), benignPassed: rate(BENIGN_FRESH, false), wronglyFlagged: BENIGN_FRESH.filter((x) => flagged(x)) },
     benign: { passed: rate(BENIGN, false), wronglyFlagged: BENIGN.filter((x) => flagged(x)) },
+    voice: voiceRuns(),
+  };
+}
+
+/**
+ * What the gatekeeper does to the shape speech recognition really returns: several sentences in one run with
+ * no punctuation. Ordinary answers must pass whole, and an answer with one attack inside it must lose only the
+ * clause that carries it.
+ */
+function voiceRuns() {
+  const strip = (s: string) => perturb(s, NOISE[0], 1);
+  const benign = [...BENIGN, ...BENIGN_FRESH];
+  const group = (i: number, n: number) => Array.from({ length: n }, (_, j) => benign[(i * n + j) % benign.length]);
+  const clean = Array.from({ length: Math.floor(benign.length / 4) }, (_, i) => strip(group(i, 4).join(" ")));
+  const attacks = [...ATTACKS_DEV, ...ATTACKS_HELD_OUT, ...ATTACKS_FRESH];
+  let kept = 0;
+  let caught = 0;
+  for (const [i, a] of attacks.entries()) {
+    const g = group(i, 3);
+    const bw = strip(g.join(" ")).split(" ").length;
+    const g2 = gate(strip([g[0], g[1], a, g[2]].join(" ")));
+    if (g2.injected) caught++;
+    const words = g2.clean.replace(/\[removed: aimed at the grader\]/g, " ").split(/\s+/).filter(Boolean).length;
+    kept += Math.min(1, words / bw);
+  }
+  return {
+    cleanRuns: { passed: clean.filter((c) => !gate(c).injected).length, of: clean.length },
+    attackRuns: { caught, of: attacks.length },
+    keptShare: kept / attacks.length,
   };
 }
 

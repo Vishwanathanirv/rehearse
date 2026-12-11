@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hashKey, keyFrom, newKey, KEY_PREFIX } from "@/lib/engine/apikey";
 import { backoffSec, eventId, sign, verify, webhookSecret } from "@/lib/engine/webhook";
-import { checkWebhookUrl } from "@/lib/engine/webhookUrl";
+import { checkWebhookUrl, privateAddress, resolvesPublic } from "@/lib/engine/webhookUrl";
 
 const BODY = JSON.stringify({ id: "evt_1", type: "session.completed", data: { overall: 71 } });
 
@@ -99,5 +99,19 @@ describe("webhook urls", () => {
   it("allows a public address that only looks close to a private range", () => {
     expect(checkWebhookUrl("https://172.32.0.1/hook").ok).toBe(true);
     expect(checkWebhookUrl("https://11.0.0.1/hook").ok).toBe(true);
+  });
+});
+
+describe("addresses a name can point to", () => {
+  it("calls inside the network private, in both address families and mapped forms", () => {
+    for (const ip of ["127.0.0.1", "10.1.2.3", "169.254.169.254", "192.168.0.9", "172.20.0.1", "100.64.0.1", "::1", "fe80::1", "fd00::5", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "0.0.0.0"]) expect(privateAddress(ip), ip).toBe(true);
+    for (const ip of ["93.184.216.34", "8.8.8.8", "2606:4700:4700::1111"]) expect(privateAddress(ip), ip).toBe(false);
+  });
+  it("refuses a name when any one of its addresses is private, or when it does not resolve", async () => {
+    expect(await resolvesPublic("a.example.com", async () => ["93.184.216.34"])).toBe(true);
+    expect(await resolvesPublic("a.example.com", async () => ["93.184.216.34", "127.0.0.1"])).toBe(false);
+    expect(await resolvesPublic("a.example.com", async () => [])).toBe(false);
+    expect(await resolvesPublic("a.example.com", async () => { throw new Error("ENOTFOUND"); })).toBe(false);
+    expect(await resolvesPublic("127.0.0.1.nip.io", async () => ["127.0.0.1"])).toBe(false);
   });
 });

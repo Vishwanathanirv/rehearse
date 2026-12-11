@@ -33,6 +33,8 @@ beforeAll(async () => {
 
 const base = { role: "backend" as const, level: "mid" as const, focus: "technical" as const, totalQuestions: 6, strictness: "standard" as const };
 
+const publicDns = async () => ["93.184.216.34"];
+
 describe("keys", () => {
   it("accepts a good key and says nothing useful about a bad one", async () => {
     expect((await v1.authenticate(req(keyA.key))).userId).toBe(ownerA);
@@ -140,7 +142,7 @@ describe("the whole loop through the API", () => {
     void full;
     const { eq } = await import("drizzle-orm");
     const [iv] = await (await getDb()).select().from(schema.interviews).where(eq(schema.interviews.id, session.id));
-    await v1.deliver(session.id, iv.report!, send);
+    await v1.deliver(session.id, iv.report!, send, undefined, publicDns);
     expect(calls).toHaveLength(1);
     expect(calls[0].url).toBe("https://hooks.example.com/rehearse");
     expect(await verify(keyA.webhookSecret, calls[0].headers["Rehearse-Signature"], calls[0].body)).toEqual({ ok: true });
@@ -150,7 +152,7 @@ describe("the whole loop through the API", () => {
     expect(JSON.stringify(event)).not.toContain("I would add an index");
     expect(calls[0].headers["Rehearse-Event-Id"]).toBe(event.id);
 
-    await v1.deliver(session.id, iv.report!, send);
+    await v1.deliver(session.id, iv.report!, send, undefined, publicDns);
     expect(calls).toHaveLength(1);
     expect((await v1.getSession(k, session.id, "https://x")).webhook).toMatchObject({ delivered: true, attempts: 1 });
   }, 90_000);
@@ -168,7 +170,7 @@ describe("the whole loop through the API", () => {
       let n = 0;
       const flaky = vi.fn(async () => new Response("no", { status: ++n < 3 ? 503 : 200 })) as unknown as typeof fetch;
       const waits: number[] = [];
-      await v1.deliver(session.id, iv.report!, flaky, async (ms) => void waits.push(ms));
+      await v1.deliver(session.id, iv.report!, flaky, async (ms) => void waits.push(ms), publicDns);
       expect(waits).toEqual([2000, 4000]);
       const [row] = await db.select().from(schema.apiSessions).where(eq(schema.apiSessions.interviewId, session.id));
       expect(row.delivery?.attempts.map((a) => a.status)).toEqual([503, 503, 200]);
@@ -179,8 +181,19 @@ describe("the whole loop through the API", () => {
       await v1.finish(k, s2.id);
       const [iv2] = await db.select().from(schema.interviews).where(eq(schema.interviews.id, s2.id));
       const gone = vi.fn(async () => new Response("", { status: 404 })) as unknown as typeof fetch;
-      await v1.deliver(s2.id, iv2.report!, gone);
+      await v1.deliver(s2.id, iv2.report!, gone, undefined, publicDns);
       expect(gone).toHaveBeenCalledTimes(1);
+
+      // A name that points inside the network at delivery time is never called, whatever it looked like when it was registered.
+      const { session: s3 } = await v1.createSession(k, { ...base, totalQuestions: 3, webhookUrl: "https://rebound.example.com/hook" }, null, "https://rehearse.test");
+      await v1.answerTurn(k, s3.id, { answer: "I would measure first.", durationSec: 5 });
+      await v1.finish(k, s3.id);
+      const [iv3] = await db.select().from(schema.interviews).where(eq(schema.interviews.id, s3.id));
+      const never = vi.fn(async () => new Response("", { status: 200 })) as unknown as typeof fetch;
+      await v1.deliver(s3.id, iv3.report!, never, undefined, async () => ["93.184.216.34", "169.254.169.254"]);
+      expect(never).not.toHaveBeenCalled();
+      const [row3] = await db.select().from(schema.apiSessions).where(eq(schema.apiSessions.interviewId, s3.id));
+      expect(row3.delivery?.attempts.map((a) => a.error)).toEqual(["NotPublic"]);
     }
   }, 90_000);
 
