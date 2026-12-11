@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { body, handle, HttpError, requireUser } from "@/lib/http";
 import { createKey, listKeys } from "@/lib/api/v1";
-import { rateLimit } from "@/lib/rate-limit";
+import { allow } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -16,7 +16,7 @@ export const GET = handle(async () => NextResponse.json({ keys: await listKeys((
 
 export const POST = handle(async (req: Request) => {
   const s = await person();
-  if (!rateLimit(`keys:${s.sub}`, 10, 60_000)) throw new HttpError(429, "Slow down a little and try again.");
+  if (!(await allow(`keys:${s.sub}`, 10, 60_000))) throw new HttpError(429, "Slow down a little and try again.");
   const { name } = await body(req, z.object({ name: z.string().trim().max(60).default("Key") }));
   if ((await listKeys(s.sub)).filter((k) => !k.revoked).length >= 5) throw new HttpError(409, "You can have five active keys. Revoke one first.");
   return NextResponse.json(await createKey(s.sub, name), { status: 201 });

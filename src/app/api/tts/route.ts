@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { body, handle, HttpError, requireUser } from "@/lib/http";
-import { rateLimit } from "@/lib/rate-limit";
+import { allow } from "@/lib/rate-limit";
 import { synthesize, ttsEnabled, TtsError } from "@/lib/interview/tts";
 
 export const runtime = "nodejs";
@@ -12,7 +12,7 @@ const Input = z.object({ text: z.string().trim().min(1).max(1200) });
 export const POST = handle(async (req: Request) => {
   const s = await requireUser();
   if (!ttsEnabled()) throw new HttpError(503, "Natural voice is not configured.");
-  if (!rateLimit(`tts:${s.sub}`, 80, 60 * 60_000)) throw new HttpError(429, "Voice limit reached for this hour; using the browser voice.");
+  if (!(await allow(`tts:${s.sub}`, 80, 60 * 60_000))) throw new HttpError(429, "Voice limit reached for this hour; using the browser voice.");
   const { text } = await body(req, Input);
   try {
     const wav = await synthesize(text);

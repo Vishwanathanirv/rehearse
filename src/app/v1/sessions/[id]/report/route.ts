@@ -8,6 +8,6 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export const GET = v1(async (req: Request, { params }: Ctx) => {
   const key = await authenticate(req);
-  limit(key, "read", 120);
+  await limit(key, "read", 120);
   return NextResponse.json(await reportFor(key, (await params).id));
 });

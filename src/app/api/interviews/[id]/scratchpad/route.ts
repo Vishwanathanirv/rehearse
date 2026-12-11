@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { body, handle, HttpError, requireUser } from "@/lib/http";
 import { ScratchInput } from "@/lib/validation";
 import { saveScratch } from "@/lib/interview/service";
-import { rateLimit } from "@/lib/rate-limit";
+import { allow } from "@/lib/rate-limit";
 import { isScreening } from "@/lib/api/candidate";
 
 export const runtime = "nodejs";
@@ -12,7 +12,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export const POST = handle(async (req: Request, { params }: Ctx) => {
   const s = await requireUser();
   if (await isScreening(s.sub)) throw new HttpError(403, "Not available in this interview.");
-  if (!rateLimit(`scratch:${s.sub}`, 20, 60_000)) throw new HttpError(429, "Slow down a little and try again.");
+  if (!(await allow(`scratch:${s.sub}`, 20, 60_000))) throw new HttpError(429, "Slow down a little and try again.");
   const { id } = await params;
   const input = await body(req, ScratchInput);
   if (!input.code) throw new HttpError(400, "There is nothing to save yet.");

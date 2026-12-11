@@ -11,7 +11,7 @@ import { checkWebhookUrl, resolvesPublic } from "@/lib/engine/webhookUrl";
 import { authSecret, signEmbed } from "@/lib/auth/token";
 import { getDb, schema } from "@/lib/db";
 import { isUuid } from "@/lib/request-guard";
-import { rateLimit } from "@/lib/rate-limit";
+import { allow } from "@/lib/rate-limit";
 import { createGuest } from "@/lib/users";
 import { targetsFrom } from "@/lib/interview/context";
 import { finalizeReport, getInterview, submitAnswer, createInterview, NotFoundError } from "@/lib/interview/service";
@@ -44,8 +44,8 @@ export async function authenticate(req: Request): Promise<Key> {
   return { id: row.id, userId: row.userId };
 }
 
-export function limit(key: Key, scope: string, max: number) {
-  if (!rateLimit(`v1:${scope}:${key.id}`, max, 60_000)) throw new ApiError(429, "rate_limited", "Too many requests. Wait a minute and try again.", { "Retry-After": "60" });
+export async function limit(key: Key, scope: string, max: number) {
+  if (!(await allow(`v1:${scope}:${key.id}`, max, 60_000))) throw new ApiError(429, "rate_limited", "Too many requests. Wait a minute and try again.", { "Retry-After": "60" });
 }
 
 /* ---- keys (managed by a signed-in person, not by the API) ---- */

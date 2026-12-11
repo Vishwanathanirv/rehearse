@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession, startSession } from "@/lib/auth/session";
 import { verifyEmbed } from "@/lib/auth/token";
-import { clientKey, rateLimit } from "@/lib/rate-limit";
+import { allow, clientKey } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 type Ctx = { params: Promise<{ id: string }> };
@@ -10,7 +10,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function GET(req: Request, { params }: Ctx) {
   const { id } = await params;
   const url = new URL(req.url);
-  if (!rateLimit(clientKey(req, "embed"), 30, 60_000)) return new NextResponse("Too many attempts. Try again in a minute.", { status: 429 });
+  if (!(await allow(clientKey(req, "embed"), 30, 60_000))) return new NextResponse("Too many attempts. Try again in a minute.", { status: 429 });
   const claim = await verifyEmbed(url.searchParams.get("t"));
   if (!claim || claim.interviewId !== id) return new NextResponse("This interview link is not valid or has expired.", { status: 403 });
   // Opening a candidate link must not sign out someone who is already signed in. A link in an image or a redirect could do that.
