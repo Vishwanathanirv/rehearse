@@ -72,13 +72,19 @@ export function firstQuestion(cfg: InterviewConfig, seed: string): AskedQuestion
  * Without AI, a strong concept that was missed gets one probing follow-up. Otherwise a fresh
  * question near the adaptive difficulty, preferring the one he picked as the natural next step.
  */
-export function pickNext(cfg: InterviewConfig, history: HistoryItem[], seed: string, plan?: Pick<TurnPlan, "followUp" | "nextId">): AskedQuestion | null {
+/** A ladder asks up to three follow-ups on one claim, one more than an ordinary probe. */
+export const LADDER_DEPTH = 3;
+
+export function pickNext(cfg: InterviewConfig, history: HistoryItem[], seed: string, plan?: Pick<TurnPlan, "followUp" | "nextId">, ladderText?: string | null): AskedQuestion | null {
   if (history.length >= cfg.totalQuestions) return null;
   const last = history.at(-1);
   if (last) {
     const depth = last.question.isFollowUp ? (last.question.depth ?? 1) : 0;
     const rootId = last.question.parentId ?? last.question.id;
     const bank = poolFor(cfg.role, "mixed").find((b) => b.id === rootId);
+    if (bank && ladderText && depth < LADDER_DEPTH) {
+      return toAsked(bank, { parentId: bank.id, text: ladderText, depth: depth + 1 });
+    }
     if (bank && plan?.followUp && depth < MAX_DEPTH) {
       return toAsked(bank, { parentId: bank.id, text: plan.followUp, depth: depth + 1 });
     }

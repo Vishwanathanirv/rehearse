@@ -1,3 +1,4 @@
+import { Evidence } from "@/components/log/Evidence";
 import { Ruler } from "@/components/log/Ruler";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -109,6 +110,8 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
             <p className={`mt-3 rounded-xl px-4 py-3 text-sm leading-relaxed ${report.closing.asked ? "bg-surface-2" : "bg-warn-soft text-warn"}`}>{report.closing.note}</p>
           </section>
         )}
+
+        {report.scorecard && <Evidence card={report.scorecard} />}
 
         <section aria-labelledby="readings" className="mt-10">
           <h2 id="readings" className="border-b-[1.5px] border-pen/70 pb-2 font-display text-xl font-semibold tracking-tight">

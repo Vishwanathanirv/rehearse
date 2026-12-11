@@ -1,3 +1,4 @@
+import { interval, statusOf } from "../engine/band";
 import { BEHAVIORAL, TECHNICAL } from "./bank";
 import type { QuestionKind, Role } from "./types";
 
@@ -14,7 +15,20 @@ import type { QuestionKind, Role } from "./types";
  * developing ones after three, strong ones after ten) decides what is due.
  */
 
-export type Evidence = { questionId: string; score: number; at: number; difficulty?: number };
+export type Evidence = {
+  questionId: string;
+  score: number;
+  at: number;
+  difficulty?: number;
+  /**
+   * Set when the answer made an architectural claim and the ladder was run on it. Only an answer
+   * that cleared rung 2 or deeper without hints counts at full value; otherwise it cannot raise the band.
+   */
+  ladder?: { tightens: boolean };
+};
+
+/** An unsupported claim is worth no more than this, however well it scored on delivery. */
+export const UNSUPPORTED_CAP = 0.45;
 
 export type MasteryStatus = "weak" | "developing" | "strong";
 
@@ -57,20 +71,14 @@ const META: Map<string, Meta> = (() => {
 
 export const topicOf = (questionId: string) => META.get(questionId.replace(/:probe\d*$/, ""));
 
-/** Inverse of the regularised incomplete beta is overkill here: a normal approximation is plenty. */
-function interval(a: number, b: number) {
-  const mean = a / (a + b);
-  const sd = Math.sqrt((a * b) / ((a + b) ** 2 * (a + b + 1)));
-  return { mean, low: Math.max(0, mean - 1.2816 * sd), high: Math.min(1, mean + 1.2816 * sd) };
-}
-
 export function estimateMastery(evidence: Evidence[], now = Date.now()): TopicMastery[] {
   const acc = new Map<string, { meta: Meta; a: number; b: number; n: number; last: number }>();
   for (const e of evidence) {
     const meta = topicOf(e.questionId);
     if (!meta) continue;
     const difficulty = e.difficulty ?? meta.difficulty;
-    const p = Math.max(0, Math.min(1, e.score / 100 + (difficulty - 2) * 0.05));
+    const raw = Math.max(0, Math.min(1, e.score / 100 + (difficulty - 2) * 0.05));
+    const p = e.ladder && !e.ladder.tightens ? Math.min(raw, UNSUPPORTED_CAP) : raw;
     const ageDays = Math.max(0, (now - e.at) / DAY);
     const w = 0.5 ** (ageDays / HALF_LIFE_DAYS) * PSEUDO_TRIALS;
     const s = acc.get(meta.topic) ?? { meta, a: PRIOR.a, b: PRIOR.b, n: 0, last: 0 };
@@ -84,7 +92,7 @@ export function estimateMastery(evidence: Evidence[], now = Date.now()): TopicMa
     .map(({ meta, a, b, n, last }) => {
       const { mean, low, high } = interval(a, b);
       // Strong only when even the pessimistic end of the band is good; weak when even the optimistic end is poor.
-      const status: MasteryStatus = high < 0.58 ? "weak" : low > 0.62 ? "strong" : "developing";
+      const status: MasteryStatus = statusOf(low, high);
       const nextDue = last + INTERVAL_DAYS[status] * DAY;
       return { topic: meta.topic, kind: meta.kind, roles: meta.roles, mean: +mean.toFixed(3), low: +low.toFixed(3), high: +high.toFixed(3), answers: n, lastPracticed: last, nextDue, due: now >= nextDue, status };
     })

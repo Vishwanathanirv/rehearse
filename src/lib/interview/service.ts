@@ -5,13 +5,32 @@ import { getDb, schema } from "@/lib/db";
 import { isUuid } from "@/lib/request-guard";
 import type { VideoMetrics } from "@/lib/video/analysis";
 import type { VoiceMetrics } from "@/lib/voice/prosody";
+import { evidenceFrom } from "../engine/evidence";
+import { gate } from "../engine/gatekeeper";
+import { climb, counterfactual, nextQuestion, nextRung, outcome, startLadder } from "../engine/ladder";
+import { buildScorecard, validateScorecard, type ScoredTurn } from "../engine/scorecard";
 import { scoreAnswer } from "./analyzer";
 import { estimateMastery } from "./mastery";
 import { findQuestion } from "./bank";
 import { closingRules } from "./closing";
 import { aiEnabled, closingWithAI, evaluateWithAI, summarizeWithAI, turnWithAI } from "./gemini";
 import { MAX_DEPTH, buildReport, depthOf, firstQuestion, nextCandidates, pickNext } from "./planner";
-import type { AnswerEvaluation, AskedQuestion, HistoryItem, InterviewConfig, Role, Level, Focus, TurnPlan } from "./types";
+import type { AnswerEvaluation, AskedQuestion, FinalReport, HistoryItem, InterviewConfig, Role, Level, Focus, TurnPlan } from "./types";
+
+/** Everything a model is shown of an earlier answer: instructions aimed at it removed, names blinded. */
+const seen = (a: string) => gate(a).clean;
+
+/** The scorecard, kept only when every quote in it checks out against the transcript. */
+function withScorecard(report: FinalReport, turns: schema.Turn[], history: HistoryItem[]): FinalReport {
+  const scored: ScoredTurn[] = turns.map((t, i) => ({ question: history[i].question, answer: t.answer, durationSec: t.durationSec ?? 0, evaluation: t.evaluation, ladder: t.evaluation.ladder }));
+  const card = buildScorecard(scored);
+  const check = validateScorecard(card, scored);
+  if (!check.ok) {
+    console.warn("[scorecard] dropped, it did not match the transcript:", check.errors.slice(0, 3).join("; "));
+    return report;
+  }
+  return { ...report, scorecard: card };
+}
 
 export class NotFoundError extends Error {}
 export class ConflictError extends Error {}
@@ -90,23 +109,34 @@ export async function submitAnswer(userId: string, id: string, answer: string, d
   const q = row.currentQuestion;
   const { history } = await historyOf(id);
 
+  const g = gate(answer);
   const rules = scoreAnswer(q, answer, durationSec, voice, video);
+  // A claim like "I would add an index" earns up to three follow-ups, each one rung deeper.
+  const prior = history.at(-1)?.evaluation.ladder;
+  const ladder = q.isFollowUp && prior && nextRung(prior) ? climb(prior, g.clean) : (startLadder(g.clean) ?? undefined);
+  const ladderText = ladder ? nextQuestion(ladder) : null;
+  const bluffed = ladder ? outcome(ladder).bluffed : false;
+  if (g.injected) rules.redFlags = [...(rules.redFlags ?? []), "tried to instruct the grader"];
+  if (bluffed && ladder) {
+    const cf = counterfactual(ladder)[0];
+    if (cf) rules.improvements = [...rules.improvements, `You named the technique but could not back it up. Be ready for: ${cf.asked}`];
+  }
   const useAI = row.provider === "ai" && aiEnabled();
   const depth = q.isFollowUp ? (q.depth ?? 1) : 0;
-  const context = history.map((h) => ({ q: h.question.text, a: h.answer }));
+  const context = history.map((h) => ({ q: h.question.text, a: seen(h.answer) }));
   const draft: HistoryItem[] = [...history, { question: q, answer, evaluation: rules }];
 
   let plan: TurnPlan | undefined;
   if (useAI) {
     try {
-      plan = await turnWithAI(cfg, q, answer, rules, context, nextCandidates(cfg, draft, id), depth < MAX_DEPTH && history.length + 1 < cfg.totalQuestions);
+      plan = await turnWithAI(cfg, q, g.clean, rules, context, nextCandidates(cfg, draft, id), depth < MAX_DEPTH && history.length + 1 < cfg.totalQuestions);
     } catch (err) {
       console.warn("[ai] turn decision failed, using the rules:", (err as Error).message);
     }
   }
   // Conduct seen on camera or heard in the answer is always addressed in his own measured words.
   const conduct = rules.redFlags?.some((f) => f !== "no real answer");
-  const evaluation: AnswerEvaluation = { ...rules, reaction: conduct || !plan?.reaction ? rules.reaction : plan.reaction };
+  const evaluation: AnswerEvaluation = { ...rules, reaction: conduct || !plan?.reaction ? rules.reaction : plan.reaction, ...(ladder ? { ladder } : {}), ...(g.events.length ? { gate: g.events } : {}) };
 
   let turnId: string;
   try {
@@ -120,10 +150,10 @@ export async function submitAnswer(userId: string, id: string, answer: string, d
   }
 
   const full: HistoryItem[] = [...history, { question: q, answer, evaluation }];
-  const next = pickNext(cfg, full, id, plan ? { followUp: plan.followUp, nextId: plan.nextId } : undefined);
+  const next = pickNext(cfg, full, id, plan ? { followUp: plan.followUp, nextId: plan.nextId } : undefined, ladderText);
   await db.update(schema.interviews).set({ currentQuestion: next }).where(eq(schema.interviews.id, id));
   if (!next) await finishInterview(userId, id);
-  if (useAI) after(() => gradeTurn(cfg, turnId, q, answer, rules, context));
+  if (useAI) after(() => gradeTurn(cfg, turnId, q, g.clean, rules, context));
   return { evaluation, next, done: !next, ...(next && !next.isFollowUp && plan?.bridge ? { transition: plan.bridge } : {}) };
 }
 
@@ -133,10 +163,13 @@ async function gradeTurn(cfg: InterviewConfig, turnId: string, q: AskedQuestion,
     const db = await getDb();
     const [cur] = await db.select({ evaluation: schema.turns.evaluation }).from(schema.turns).where(eq(schema.turns.id, turnId));
     if (!cur || cur.evaluation.source === "ai") return;
+    // An answer that tried to instruct the grader keeps its transparent rules grade. A model is never asked to score it.
+    if (cur.evaluation.gate?.some((e) => e.kind === "injection")) return;
     const ai = await evaluateWithAI(cfg, q, answer, rules, context);
     const { followUp: _f, ...rest } = ai;
+    const kept = { ladder: cur.evaluation.ladder, gate: cur.evaluation.gate };
     void _f;
-    await db.update(schema.turns).set({ evaluation: { ...rest, reaction: cur.evaluation.reaction, metrics: rules.metrics } }).where(eq(schema.turns.id, turnId));
+    await db.update(schema.turns).set({ evaluation: { ...rest, reaction: cur.evaluation.reaction, metrics: rules.metrics, ...(kept.ladder ? { ladder: kept.ladder } : {}), ...(kept.gate ? { gate: kept.gate } : {}) } }).where(eq(schema.turns.id, turnId));
   } catch (err) {
     console.warn("[ai] background grading failed, keeping rule-based scores:", (err as Error).message);
   }
@@ -154,13 +187,13 @@ export async function finalizeReport(userId: string, id: string) {
   if (row.provider === "ai" && aiEnabled()) {
     const { turns, history } = await historyOf(id);
     await Promise.all(
-      turns.map((t, i) => (t.evaluation.source === "ai" ? null : gradeTurn(cfg, t.id, history[i].question, t.answer, scoreAnswer(history[i].question, t.answer, t.durationSec ?? 0, t.evaluation.metrics.voice, t.evaluation.metrics.video), history.slice(0, i).map((h) => ({ q: h.question.text, a: h.answer }))))),
+      turns.map((t, i) => (t.evaluation.source === "ai" ? null : gradeTurn(cfg, t.id, history[i].question, seen(t.answer), scoreAnswer(history[i].question, t.answer, t.durationSec ?? 0, t.evaluation.metrics.voice, t.evaluation.metrics.video), history.slice(0, i).map((h) => ({ q: h.question.text, a: seen(h.answer) }))))),
     );
   }
-  const { history } = await historyOf(id);
+  const { turns: finalTurns, history } = await historyOf(id);
   if (!history.length) throw new ConflictError("Answer at least one question first.");
   const source = history.some((h) => h.evaluation.source === "ai") ? "ai" : "rules";
-  let report = buildReport(cfg, history, source);
+  let report = withScorecard(buildReport(cfg, history, source), finalTurns, history);
   if (source === "ai" && aiEnabled()) {
     try {
       report = { ...report, summary: await summarizeWithAI(cfg, report, history.map((h) => ({ q: h.question.text, a: h.answer, score: h.evaluation.score }))) };
@@ -182,12 +215,12 @@ export async function finishInterview(userId: string, id: string) {
   const row = await owned(userId, id);
   if (row.status === "completed" && row.report) return row.report;
   const cfg = configOf(row);
-  const { history } = await historyOf(id);
+  const { turns, history } = await historyOf(id);
   if (!history.length) throw new ConflictError("Answer at least one question first.");
   // Quick, rules-based draft so the call can wrap up at once; finalizeReport() adds the full
   // grades and the interviewer's own verdict.
   const source = history.some((h) => h.evaluation.source === "ai") ? "ai" : "rules";
-  const report = buildReport(cfg, history, source);
+  const report = withScorecard(buildReport(cfg, history, source), turns, history);
   await db
     .update(schema.interviews)
     .set({ status: "completed", report, overallScore: report.overall, currentQuestion: null, completedAt: new Date() })
@@ -229,11 +262,11 @@ export async function deleteInterview(userId: string, id: string) {
 export async function getMastery(userId: string) {
   const db = await getDb();
   const rows = await db
-    .select({ questionId: schema.turns.questionId, evaluation: schema.turns.evaluation, at: schema.turns.createdAt })
+    .select({ interviewId: schema.turns.interviewId, idx: schema.turns.idx, questionId: schema.turns.questionId, evaluation: schema.turns.evaluation, at: schema.turns.createdAt })
     .from(schema.turns)
     .innerJoin(schema.interviews, eq(schema.turns.interviewId, schema.interviews.id))
     .where(eq(schema.interviews.userId, userId));
-  const evidence = rows.map((r) => ({ questionId: r.questionId, score: r.evaluation.score, at: new Date(r.at).getTime() }));
+  const evidence = evidenceFrom(rows.map((r) => ({ interviewId: r.interviewId, idx: r.idx, questionId: r.questionId, score: r.evaluation.score, at: new Date(r.at).getTime(), ladder: r.evaluation.ladder })));
   const topics = estimateMastery(evidence);
   return { topics, answers: evidence.length };
 }

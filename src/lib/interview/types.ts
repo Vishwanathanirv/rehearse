@@ -74,6 +74,10 @@ export type ScoreBreakdown = {
   delivery: number;
 };
 
+import type { Ladder } from "../engine/ladder";
+import type { GateEvent } from "../engine/gatekeeper";
+import type { Scorecard } from "../engine/scorecard";
+
 export type AnswerEvaluation = {
   score: number;
   breakdown: ScoreBreakdown;
@@ -87,6 +91,10 @@ export type AnswerEvaluation = {
   redFlags?: string[];
   /** What the interviewer says out loud after this answer (in character: no grades). */
   reaction?: string;
+  /** The depth ladder run on a claim in this answer, and how far the candidate got. */
+  ladder?: Ladder;
+  /** What the gatekeeper did to this answer: removed instructions, tone checks, names replaced. */
+  gate?: GateEvent[];
 };
 
 export type HireCall = "Strong hire" | "Hire" | "Lean hire" | "Lean no hire" | "No hire";
@@ -115,6 +123,8 @@ export type FinalReport = {
   final?: boolean;
   /** The "any questions for me?" moment at the end. */
   closing?: { question: string; reply: string; note: string; asked: boolean };
+  /** Topic scores with the exact words they rest on, each stamped [mm:ss]. */
+  scorecard?: Scorecard;
 };
 
 export type InterviewConfig = {
