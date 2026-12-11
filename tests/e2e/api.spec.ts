@@ -1,0 +1,123 @@
+import { expect, test, request as pwRequest, type APIRequestContext } from "@playwright/test";
+
+const BASE = `http://localhost:${process.env.E2E_PORT ?? 3100}`;
+
+type Tenant = { key: string; webhookSecret: string; ctx: APIRequestContext };
+
+/** Sign-up is limited to five a minute per address, so the file makes two accounts and reuses them. */
+async function tenant(name: string): Promise<Tenant> {
+  const ctx = await pwRequest.newContext({ baseURL: BASE });
+  const email = `tenant-${Date.now()}-${Math.random().toString(16).slice(2, 8)}@example.test`;
+  const up = await ctx.post("/api/auth/signup", { data: { name, email, password: "correct horse battery" } });
+  expect(up.status()).toBe(201);
+  const made = await ctx.post("/api/keys", { data: { name: "e2e" } });
+  expect(made.status()).toBe(201);
+  const k = (await made.json()) as { key: string; webhookSecret: string };
+  return { ...k, ctx };
+}
+
+test.describe.configure({ mode: "serial" });
+
+let A: Tenant;
+let B: Tenant;
+test.beforeAll(async () => {
+  A = await tenant("Tenant A");
+  B = await tenant("Tenant B");
+});
+test.afterAll(async () => {
+  await A.ctx.dispose();
+  await B.ctx.dispose();
+});
+
+test("a company creates a session by API, the candidate sits it in the widget and sees no results", async ({ browser }) => {
+  const { key } = A;
+  const api = await pwRequest.newContext({ baseURL: BASE });
+  const made = await api.post("/v1/sessions", { headers: { authorization: `Bearer ${key}`, "idempotency-key": "e2e-1" }, data: { role: "backend", level: "mid", totalQuestions: 3 } });
+  expect(made.status()).toBe(201);
+  const session = await made.json();
+  expect(session.candidateUrl).toContain("/embed/");
+
+  // Same key, same Idempotency-Key: the same session.
+  const again = await api.post("/v1/sessions", { headers: { authorization: `Bearer ${key}`, "idempotency-key": "e2e-1" }, data: { role: "backend", level: "mid", totalQuestions: 3 } });
+  expect(again.status()).toBe(200);
+  expect((await again.json()).id).toBe(session.id);
+
+  // The candidate is a different browser with no sign-in of its own.
+  const ctx = await browser.newContext();
+  const host = await ctx.newPage();
+  await host.setContent(`<!doctype html><body><script src="${BASE}/rehearse-widget.js"></script><rehearse-widget id="w" session-url="${session.candidateUrl}" label="Start your interview"></rehearse-widget><p id="out"></p><script>document.getElementById("w").addEventListener("rehearse:completed",()=>{document.getElementById("out").textContent="done"})</script></body>`);
+  const button = host.locator("rehearse-widget").getByRole("button", { name: "Start your interview" });
+  const [popup] = await Promise.all([host.waitForEvent("popup"), button.click()]);
+  await popup.waitForURL(new RegExp(`/interview/${session.id}$`));
+  await expect(popup.getByRole("button", { name: "Join interview" })).toBeVisible();
+
+  // The candidate cannot reach scores through the app's own routes.
+  expect((await popup.request.get("/api/interviews")).status()).toBe(403);
+  expect((await popup.request.get(`/api/interviews/${session.id}`)).status()).toBe(403);
+  expect((await popup.request.post("/api/interviews", { data: { role: "backend", level: "mid", focus: "technical", totalQuestions: 3 } })).status()).toBe(403);
+  const ans = await popup.request.post(`/api/interviews/${session.id}/answer`, { data: { answer: "I would add an index on user id.", durationSec: 6 } });
+  expect(ans.status()).toBe(200);
+  const body = await ans.json();
+  expect(Object.keys(body.evaluation).sort()).toEqual(["reaction", "redFlags"]);
+  expect(JSON.stringify(body)).not.toMatch(/"score"|breakdown|ladder/);
+
+  // Landing on the done page tells the host page, which the widget turns into an event.
+  await popup.goto("/embed/done");
+  await expect(host.locator("#out")).toHaveText("done");
+  await expect(host.locator("rehearse-widget").getByRole("button", { name: "Interview complete" })).toBeDisabled();
+
+  // And the report and the practice log are never shown to the candidate.
+  await popup.goto(`/report/${session.id}`);
+  await expect(popup).toHaveURL(/\/embed\/done$/);
+  await popup.goto("/dashboard");
+  await expect(popup).toHaveURL(/\/embed\/done$/);
+
+  // The company, with its key, sees what the candidate cannot: the question after a claim is the next rung.
+  const turn = await api.get(`/v1/sessions/${session.id}`, { headers: { authorization: `Bearer ${key}` } });
+  expect((await turn.json()).currentQuestion).toBe("What does that index cost you on write-heavy traffic?");
+  await ctx.close();
+});
+
+test("the public API refuses bad keys, other tenants and cross-site browsers", async ({ page }) => {
+  const a = A;
+  const api = await pwRequest.newContext({ baseURL: BASE });
+  expect((await api.post("/v1/sessions", { data: { role: "backend" } })).status()).toBe(401);
+  expect((await api.post("/v1/sessions", { headers: { authorization: "Bearer rk_live_" + "a".repeat(32) }, data: { role: "backend" } })).status()).toBe(401);
+  const bad = await api.post("/v1/sessions", { headers: { authorization: `Bearer ${a.key}` }, data: { role: "backend", webhookUrl: "https://169.254.169.254/x" } });
+  expect(bad.status()).toBe(400);
+  expect((await bad.json()).error.code).toBe("invalid_webhook_url");
+  const made = await (await api.post("/v1/sessions", { headers: { authorization: `Bearer ${a.key}` }, data: { role: "backend" } })).json();
+
+  expect((await api.get(`/v1/sessions/${made.id}`, { headers: { authorization: `Bearer ${B.key}` } })).status()).toBe(404);
+
+  // A guessed or altered embed link opens nothing.
+  expect((await page.request.get(`/embed/${made.id}?t=nope`, { maxRedirects: 0 })).status()).toBe(403);
+  expect((await page.request.get(`/embed/${made.id}`, { maxRedirects: 0 })).status()).toBe(403);
+  const spec = await api.get("/v1/openapi.json");
+  expect((await spec.json()).openapi).toBe("3.1.0");
+});
+
+test("guests cannot make keys, and a revoked key stops working", async ({ page }) => {
+  await page.request.post("/api/auth/guest");
+  expect((await page.request.post("/api/keys", { data: { name: "x" } })).status()).toBe(403);
+  const api = await pwRequest.newContext({ baseURL: BASE });
+  const extra = (await (await A.ctx.post("/api/keys", { data: { name: "short-lived" } })).json()) as { id: string; key: string };
+  expect((await api.post("/v1/sessions", { headers: { authorization: `Bearer ${extra.key}` }, data: { role: "backend" } })).status()).toBe(201);
+  expect((await A.ctx.delete(`/api/keys/${extra.id}`)).status()).toBe(200);
+  expect((await api.post("/v1/sessions", { headers: { authorization: `Bearer ${extra.key}` }, data: { role: "backend" } })).status()).toBe(401);
+  // Another tenant cannot revoke it either.
+  const mine = (await (await A.ctx.get("/api/keys")).json()).keys as { id: string; revoked: boolean }[];
+  const live = mine.find((k) => !k.revoked)!;
+  expect((await B.ctx.delete(`/api/keys/${live.id}`)).status()).toBe(404);
+});
+
+test("the developers page shows docs to anyone and keys to a signed-in person", async ({ page }) => {
+  await page.goto("/developers");
+  await expect(page.getByRole("heading", { name: "Arjun, from your own product" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in" }).first()).toBeVisible();
+  await page.context().addCookies((await B.ctx.storageState()).cookies);
+  await page.goto("/developers");
+  await page.getByLabel("Key name").fill("Campus drive");
+  await page.getByRole("button", { name: "Create key" }).click();
+  await expect(page.getByText(/rk_live_[a-z2-7]{32}/)).toBeVisible();
+});

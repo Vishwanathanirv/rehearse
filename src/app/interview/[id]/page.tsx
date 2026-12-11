@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { Room } from "@/components/Room";
 import { getSession } from "@/lib/auth/session";
+import { isScreening } from "@/lib/api/candidate";
 import { getInterview, NotFoundError } from "@/lib/interview/service";
 import { LEVEL_LABELS, ROLE_LABELS, ROLE_TEAMS, type Level, type Role } from "@/lib/interview/types";
 
@@ -23,7 +24,8 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
     throw e;
   }
   const { interview, turns } = data;
-  if (interview.status === "completed" || !interview.currentQuestion) redirect(`/report/${id}`);
+  const screening = await isScreening(s.sub);
+  if (interview.status === "completed" || !interview.currentQuestion) redirect(screening ? "/embed/done" : `/report/${id}`);
   return (
     <>
       <AppHeader />
@@ -36,6 +38,7 @@ export default async function InterviewPage({ params }: { params: Promise<{ id: 
           total={interview.totalQuestions}
           answered={turns.length}
           question={interview.currentQuestion}
+          screening={screening}
         />
       </main>
     </>

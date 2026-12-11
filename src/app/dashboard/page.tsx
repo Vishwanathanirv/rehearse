@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AppHeader } from "@/components/AppHeader";
 import { ScoreLog } from "@/components/log/ScoreLog";
 import { getSession } from "@/lib/auth/session";
+import { isScreening } from "@/lib/api/candidate";
 import { PracticeButton } from "@/components/PracticeButton";
 import { practicePlan, type TopicMastery } from "@/lib/interview/mastery";
 import { HIRE_BAR } from "@/lib/interview/planner";
@@ -22,6 +23,7 @@ const fmt = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", hour
 export default async function Dashboard() {
   const s = await getSession();
   if (!s) redirect("/login");
+  if (await isScreening(s.sub)) redirect("/embed/done");
   const [rows, mastery] = await Promise.all([listInterviews(s.sub), getMastery(s.sub)]);
   const latest = rows[0];
   const plan = latest ? practicePlan(mastery.topics, { role: latest.role as Role }) : [];

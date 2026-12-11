@@ -41,6 +41,7 @@ export const interviews = pgTable(
     overallScore: real("overall_score"),
     report: jsonb("report").$type<FinalReport | null>(),
     targets: jsonb("targets").$type<string[] | null>(),
+    strictness: text("strictness"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },
@@ -65,6 +66,45 @@ export const turns = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("turns_interview_idx").on(t.interviewId, t.idx)],
+);
+
+/** A tenant's API key. Only the SHA-256 of the key is stored. */
+export const apiKeys = pgTable(
+  "api_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    prefix: text("prefix").notNull(),
+    hash: text("hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("api_keys_hash_idx").on(t.hash)],
+);
+
+/** An interview made through the API: who made it, who sits it, where the result goes. */
+export const apiSessions = pgTable(
+  "api_sessions",
+  {
+    interviewId: uuid("interview_id")
+      .primaryKey()
+      .references(() => interviews.id, { onDelete: "cascade" }),
+    keyId: uuid("key_id")
+      .notNull()
+      .references(() => apiKeys.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    idempotencyKey: text("idempotency_key"),
+    webhookUrl: text("webhook_url"),
+    delivery: jsonb("delivery").$type<{ eventId: string; attempts: { at: string; status: number | null; error?: string }[]; deliveredAt: string | null } | null>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("api_sessions_idem_idx").on(t.keyId, t.idempotencyKey)],
 );
 
 export type User = typeof users.$inferSelect;
@@ -100,6 +140,30 @@ CREATE TABLE IF NOT EXISTS interviews (
 );
 CREATE INDEX IF NOT EXISTS interviews_user_idx ON interviews (user_id, created_at);
 ALTER TABLE interviews ADD COLUMN IF NOT EXISTS targets jsonb;
+ALTER TABLE interviews ADD COLUMN IF NOT EXISTS strictness text;
+
+CREATE TABLE IF NOT EXISTS api_keys (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  prefix text NOT NULL,
+  hash text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_used_at timestamptz,
+  revoked_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS api_keys_hash_idx ON api_keys (hash);
+
+CREATE TABLE IF NOT EXISTS api_sessions (
+  interview_id uuid PRIMARY KEY REFERENCES interviews(id) ON DELETE CASCADE,
+  key_id uuid NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
+  candidate_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  idempotency_key text,
+  webhook_url text,
+  delivery jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS api_sessions_idem_idx ON api_sessions (key_id, idempotency_key);
 
 CREATE TABLE IF NOT EXISTS turns (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -6,6 +6,7 @@ import { AppHeader } from "@/components/AppHeader";
 import { Bar, ScorePill, ScoreRing } from "@/components/ScoreRing";
 import { PrintButton } from "@/components/PrintButton";
 import { getSession } from "@/lib/auth/session";
+import { isScreening } from "@/lib/api/candidate";
 import { finalizeReport, finishInterview, getInterview, NotFoundError } from "@/lib/interview/service";
 import { LEVEL_LABELS, ROLE_LABELS, type Level, type Role } from "@/lib/interview/types";
 
@@ -17,6 +18,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function ReportPage({ params }: { params: Promise<{ id: string }> }) {
   const s = await getSession();
   if (!s) redirect("/login");
+  if (await isScreening(s.sub)) redirect("/embed/done");
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   let data;

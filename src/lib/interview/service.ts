@@ -41,6 +41,7 @@ const configOf = (i: schema.Interview): InterviewConfig => ({
   focus: i.focus as Focus,
   totalQuestions: i.totalQuestions,
   ...(i.targets?.length ? { targets: i.targets } : {}),
+  ...(i.strictness === "bar_raiser" ? { strictness: "bar_raiser" as const } : {}),
 });
 
 async function owned(userId: string, id: string) {
@@ -78,7 +79,7 @@ export async function createInterview(userId: string, cfg: InterviewConfig) {
   const provider = aiEnabled() ? "ai" : "rules";
   const [row] = await db
     .insert(schema.interviews)
-    .values({ userId, ...cfg, targets: cfg.targets?.length ? cfg.targets : null, provider, currentQuestion: null })
+    .values({ userId, ...cfg, targets: cfg.targets?.length ? cfg.targets : null, strictness: cfg.strictness ?? null, provider, currentQuestion: null })
     .returning();
   const q = firstQuestion(cfg, row.id);
   await db.update(schema.interviews).set({ currentQuestion: q }).where(eq(schema.interviews.id, row.id));

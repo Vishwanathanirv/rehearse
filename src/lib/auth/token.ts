@@ -24,6 +24,25 @@ export async function signSession(claims: SessionClaims): Promise<string> {
     .sign(secret());
 }
 
+const EMBED_TTL = "6h";
+
+/** Lets one candidate open one interview from a link. It has no `sub`, so it is never accepted as a login. */
+export async function signEmbed(interviewId: string, candidateId: string): Promise<string> {
+  return new SignJWT({ iid: interviewId, uid: candidateId }).setProtectedHeader({ alg: "HS256" }).setAudience("embed").setIssuedAt().setExpirationTime(EMBED_TTL).sign(secret());
+}
+
+export async function verifyEmbed(token: string | null | undefined): Promise<{ interviewId: string; candidateId: string } | null> {
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, secret(), { algorithms: ["HS256"], audience: "embed" });
+    return typeof payload.iid === "string" && typeof payload.uid === "string" ? { interviewId: payload.iid, candidateId: payload.uid } : null;
+  } catch {
+    return null;
+  }
+}
+
+export const authSecret = () => new TextDecoder().decode(secret());
+
 export async function verifySession(token: string | undefined): Promise<SessionClaims | null> {
   if (!token) return null;
   try {

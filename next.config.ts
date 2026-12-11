@@ -44,7 +44,12 @@ const nextConfig: NextConfig = {
     return config;
   },
   async headers() {
-    return [{ source: "/(.*)", headers: securityHeaders }];
+    return [
+      { source: "/(.*)", headers: securityHeaders },
+      // A company's page opens these in a window and listens for "interview complete", which needs the
+      // opener link that a same-origin policy cuts. Nothing here opens windows or posts messages out.
+      ...["/embed/:path*", "/interview/:path*"].map((source) => ({ source, headers: [{ key: "Cross-Origin-Opener-Policy", value: "unsafe-none" }] })),
+    ];
   },
 };
 

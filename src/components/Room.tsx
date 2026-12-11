@@ -21,6 +21,8 @@ type Props = {
   total: number;
   answered: number;
   question: AskedQuestion;
+  /** A company's screen: no spoken verdict and no report for the candidate. */
+  screening?: boolean;
 };
 
 export const INTERVIEWER = "Arjun";
@@ -97,7 +99,7 @@ function CallButton({ label, onClick, active, danger, disabled, children, wide }
   );
 }
 
-export function Room({ id, title, team, provider, total, answered, question: initial }: Props) {
+export function Room({ id, title, team, provider, total, answered, question: initial, screening = false }: Props) {
   const router = useRouter();
   const voice = useVoice();
   const camera = useCamera();
@@ -255,16 +257,16 @@ export function Room({ id, title, team, provider, total, answered, question: ini
         .catch(() => null);
       const reply = res.ok && typeof data.closing?.reply === "string" ? data.closing.reply.replace(/\s*Thanks again for your time today[^.]*\.?$/i, "") : "";
       if (reply) await say(reply);
-      await say(FEEDBACK_INTRO);
+      if (!screening) await say(FEEDBACK_INTRO);
       const d = (await verdict) as { debrief?: string } | null;
-      if (d?.debrief) await say(d.debrief);
-      await say("That's everything. Your full written feedback is next. Thanks for your time today.");
+      if (!screening && d?.debrief) await say(d.debrief);
+      await say(screening ? "That's everything. Thanks for your time today. The team will be in touch." : "That's everything. Your full written feedback is next. Thanks for your time today.");
       camera.stop();
       voice.release();
-      router.push(`/report/${id}`);
+      router.push(screening ? "/embed/done" : `/report/${id}`);
       router.refresh();
     },
-    [id, say, camera, router, voice],
+    [id, say, camera, router, voice, screening],
   );
 
   /** Ends the candidate's spoken turn and submits it. */
@@ -348,13 +350,13 @@ export function Room({ id, title, team, provider, total, answered, question: ini
     voice.release();
     camera.stop();
     if (count === 0) {
-      router.push("/dashboard");
+      router.push(screening ? "/embed/done" : "/dashboard");
       return;
     }
     setPhase("finishing");
     const res = await fetch(`/api/interviews/${id}/finish`, { method: "POST" });
     if (res.ok) {
-      router.push(`/report/${id}`);
+      router.push(screening ? "/embed/done" : `/report/${id}`);
       router.refresh();
     } else {
       setError((await res.json().catch(() => ({}))).error ?? "Could not finish the interview.");

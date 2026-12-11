@@ -223,6 +223,7 @@ function videoSummary(evals: AnswerEvaluation[]): { video?: FinalReport["deliver
 
 /** The score a candidate needs to clear at each level, like a hiring panel's bar. */
 export const HIRE_BAR: Record<Level, number> = { intern: 55, junior: 60, mid: 66, senior: 72 };
+export const BAR_RAISER_EXTRA = 8;
 const CALLS: HireCall[] = ["No hire", "Lean no hire", "Lean hire", "Hire", "Strong hire"];
 
 /**
@@ -231,7 +232,7 @@ const CALLS: HireCall[] = ["No hire", "Lean no hire", "Lean hire", "Hire", "Stro
  * the outcome on their own, however good the other answers were.
  */
 export function hiringDecision(cfg: InterviewConfig, history: HistoryItem[], overall: number, breakdown: ScoreBreakdown): NonNullable<FinalReport["decision"]> {
-  const bar = HIRE_BAR[cfg.level];
+  const bar = Math.min(90, HIRE_BAR[cfg.level] + (cfg.strictness === "bar_raiser" ? BAR_RAISER_EXTRA : 0));
   let rank = overall >= bar + 15 ? 4 : overall >= bar + 5 ? 3 : overall >= bar ? 2 : overall >= bar - 10 ? 1 : 0;
   const reasons = [`You scored ${overall} against a bar of ${bar} for a ${LEVEL_LABELS[cfg.level]} ${ROLE_LABELS[cfg.role]}.`];
 

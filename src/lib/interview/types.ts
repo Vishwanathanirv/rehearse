@@ -134,6 +134,8 @@ export type InterviewConfig = {
   totalQuestions: number;
   /** Topics to concentrate on (from the practice plan); questions come from these when possible. */
   targets?: string[];
+  /** "bar_raiser" raises the hiring bar by 8 points. Default is standard. */
+  strictness?: "standard" | "bar_raiser";
 };
 
 export type HistoryItem = { question: AskedQuestion; answer: string; evaluation: AnswerEvaluation };
