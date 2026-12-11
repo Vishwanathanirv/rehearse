@@ -126,3 +126,18 @@ describe("empirical growth on real runs", () => {
     expect(profile("function nope(){}", t)).toEqual({ error: "Define a function named firstDuplicate." });
   });
 });
+
+describe("a clock that ticks every tenth of a millisecond", () => {
+  it("still reads a quick call accurately, because one call alone is not trusted", () => {
+    const real = () => performance.now();
+    const coarse = () => Math.floor(real() * 10) / 10; // what a browser tab that is not cross-origin isolated gives
+    const task = taskById("first-duplicate")!;
+    const code = "function firstDuplicate(nums){ const seen = new Set(); for (const x of nums) { if (seen.has(x)) return x; seen.add(x); } return -1; }";
+    for (let i = 0; i < 6; i++) {
+      const p = profile(code, task, coarse) as { samples: { n: number; ms: number }[] };
+      const at1000 = p.samples.find((s) => s.n === 1000)!.ms;
+      expect(at1000, `run ${i}`).toBeGreaterThan(0.005);
+      expect(fitGrowth(p.samples)?.best, `run ${i}`).not.toBe("n2");
+    }
+  });
+});

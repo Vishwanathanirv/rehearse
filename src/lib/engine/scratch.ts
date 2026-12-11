@@ -84,8 +84,11 @@ export function profile(code: string, task: Task, now: () => number = () => perf
     // Every call in a batch needs its own copy of the input, so the batch is also capped by how much that copies.
     const weight = Math.max(1, JSON.stringify(base).length);
     const k = t1 >= 1 ? 1 : Math.max(1, Math.min(BATCH_MAX, Math.ceil(5 / Math.max(t1, 0.001)), Math.floor(MAX_CLONED_CHARS / weight)));
-    const times: number[] = [t1];
-    for (let rep = 0; rep < 3 && times[0] <= slowMs; rep++) {
+    // A single call is only used to pick the batch size. On a clock that ticks every tenth of a millisecond it often
+    // reads exactly zero, and as the fastest reading that zero would win. Only a call slow enough to be read
+    // accurately on its own is kept.
+    const times: number[] = k === 1 ? [t1] : [];
+    for (let rep = 0; rep < 3 && t1 <= slowMs; rep++) {
       const sets = Array.from({ length: k }, () => fresh(base));
       const a = now();
       try {
