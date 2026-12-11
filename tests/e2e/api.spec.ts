@@ -196,3 +196,17 @@ test("a webhook secret can be rotated by its owner and by nobody else", async ()
   expect(after.webhookSecret).toBe(next.webhookSecret);
   A.webhookSecret = next.webhookSecret; // the webhook tests after this one sign with the new secret
 });
+
+test("turn timings: numbers only, in range, and only from someone who is signed in", async () => {
+  const timing = { ackMs: 640, nextMs: 2100, voice: "natural" };
+  const stranger = await pwRequest.newContext({ baseURL: BASE });
+  expect((await stranger.post("/api/telemetry/turn", { data: timing })).status()).toBe(401);
+  await stranger.dispose();
+  expect((await A.ctx.post("/api/telemetry/turn", { data: timing })).status()).toBe(201);
+  expect((await A.ctx.post("/api/telemetry/turn", { data: { nextMs: 900, voice: "browser" } })).status()).toBe(201);
+  for (const bad of [{ voice: "natural" }, { ackMs: -1, voice: "natural" }, { ackMs: 999_999, voice: "natural" }, { ackMs: 1.5, voice: "natural" }, { ackMs: 100, voice: "robot" }, { ackMs: "fast", voice: "natural" }]) {
+    expect((await A.ctx.post("/api/telemetry/turn", { data: bad })).status(), JSON.stringify(bad)).toBe(400);
+  }
+  // Anything extra is ignored rather than stored.
+  expect((await A.ctx.post("/api/telemetry/turn", { data: { ...timing, transcript: "private words" } })).status()).toBe(201);
+});

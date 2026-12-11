@@ -111,6 +111,7 @@ export function Room({ id, title, team, provider, total, answered, question: ini
   const camera = useCamera();
   const [question, setQuestion] = useState(initial);
   const [count, setCount] = useState(answered);
+  const [turnaround, setTurnaround] = useState<{ ackMs?: number; nextMs?: number } | null>(null);
   const [phase, setPhase] = useState<Phase>("intro");
   const [elapsed, setElapsed] = useState(0);
   const [callSec, setCallSec] = useState(0);
@@ -199,8 +200,19 @@ export function Room({ id, title, team, provider, total, answered, question: ini
 
   /** Sends an answer, lets the interviewer react, then moves straight on, like a real conversation. */
   const send = useCallback(
-    async (answer: string, durationSec: number, measured: { voice?: VoiceMetrics | null; video?: VideoMetrics | null } = {}) => {
+    async (answer: string, durationSec: number, measured: { voice?: VoiceMetrics | null; video?: VideoMetrics | null } = {}, t0?: number) => {
       setPhase("submitting");
+      // How long his voice takes to answer: from the moment your turn was judged over to the first sound of his
+      // acknowledgement, and then to the first sound of whatever he says next (his reaction or the next question).
+      const timing: { ackMs?: number; nextMs?: number; voice?: "natural" | "browser" } = {};
+      const since = () => Math.round(performance.now() - (t0 ?? 0));
+      if (t0 !== undefined) {
+        voice.onFirstAudio((kind) => {
+          timing.ackMs = since();
+          timing.voice = kind;
+          setTurnaround({ ackMs: timing.ackMs });
+        });
+      }
       // Like a person, he acknowledges straight away while he thinks about the answer.
       const ack = say(ACKS[count % ACKS.length]);
       const res = await fetch(`/api/interviews/${id}/answer`, {
@@ -216,9 +228,18 @@ export function Room({ id, title, team, provider, total, answered, question: ini
       const data = await res.json().catch(() => ({}));
       await ack;
       if (!res.ok) {
+        voice.onFirstAudio(null);
         setError(data.error ?? "Could not submit your answer.");
         setPhase("ready");
         return;
+      }
+      if (t0 !== undefined) {
+        voice.onFirstAudio((kind) => {
+          timing.nextMs = since();
+          timing.voice = timing.voice ?? kind;
+          setTurnaround({ ackMs: timing.ackMs, nextMs: timing.nextMs });
+          void fetch("/api/telemetry/turn", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(timing) }).catch(() => {});
+        });
       }
       const evaluation = data.evaluation as AnswerEvaluation;
       const next = data.next as AskedQuestion | null;
@@ -280,6 +301,8 @@ export function Room({ id, title, team, provider, total, answered, question: ini
     async (fallback?: string, cutIn = false) => {
       if (turnBusy.current) return;
       turnBusy.current = true;
+      const t0 = performance.now(); // the moment the app decided your turn was over
+      voice.onFirstAudio(null);
       const { text, voice: measured } = voice.stop();
       const video = camera.stopAnalysis();
       if (cutIn) await say(CUT_IN);
@@ -293,7 +316,7 @@ export function Room({ id, title, team, provider, total, answered, question: ini
         await listen();
         return;
       }
-      await send(answer, (Date.now() - startedAt.current) / 1000, { voice: measured, video });
+      await send(answer, (Date.now() - startedAt.current) / 1000, { voice: measured, video }, t0);
     },
     [voice, camera, say, listen, send, closeOut],
   );
@@ -434,6 +457,12 @@ export function Room({ id, title, team, provider, total, answered, question: ini
               Question {qNumber} of {total}
             </span>
             {question.isFollowUp && <span className="rounded-full bg-accent/20 px-2 py-0.5 text-xs text-accent">Follow-up</span>}
+            {turnaround && (
+              <span data-testid="turnaround" className="font-mono text-xs tabular-nums text-white/55" title="From the moment your turn was judged over to the first sound of his voice">
+                {turnaround.ackMs !== undefined && `Heard in ${(turnaround.ackMs / 1000).toFixed(1)}s`}
+                {turnaround.nextMs !== undefined && ` · replied in ${(turnaround.nextMs / 1000).toFixed(1)}s`}
+              </span>
+            )}
             <span className="font-mono tabular-nums">{mm(callSec)}</span>
           </span>
         </div>

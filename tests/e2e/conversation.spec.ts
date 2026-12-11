@@ -35,6 +35,8 @@ test("the interviewer listens, reacts honestly and moves on without any buttons"
   await expect(page.getByText(/lying down/)).toBeVisible();
   await expect.poll(async () => (await spoken(page)).some((l) => /quiet/.test(l)), { timeout: 15_000 }).toBe(true);
   await expect(page.getByText("Quick feedback")).toHaveCount(0);
+  // After his first reply the session bar says how long his voice took, measured from the moment the turn was judged over.
+  await expect(page.getByTestId("turnaround")).toHaveText(/Heard in \d+\.\ds/, { timeout: 30_000 });
 
   // Turn 2: asking for a repeat repeats the question instead of grading the request.
   await expect.poll(async () => (await spoken(page)).some((l) => /^Sure\. /.test(l)), { timeout: 15_000 }).toBe(true);
@@ -54,4 +56,11 @@ test("the interviewer listens, reacts honestly and moves on without any buttons"
   // His reply to the candidate's own question is on the report.
   await expect(page.getByText(/typical week look like/)).toBeVisible();
   await expect(page.getByText(/A typical week is/)).toBeVisible();
+
+  // The call reported its timings, and /rigor shows them without any words from the call.
+  await page.goto("/rigor");
+  const card = page.getByRole("region", { name: "Voice turnaround on real calls" });
+  await expect(card).toBeVisible();
+  await expect(card.getByRole("cell", { name: "Browser voice" })).toBeVisible();
+  await expect(card.getByText(/turns, too few to rate/).first()).toBeVisible();
 });

@@ -1,8 +1,25 @@
 import { AppHeader } from "@/components/AppHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import data from "@/data/rigor.json";
+import { gte } from "drizzle-orm";
+import { getDb, schema } from "@/lib/db";
+import { MIN_TURNS, summarise, type Row } from "@/lib/engine/timings";
 
 export const metadata = { title: "Rigor" };
+// The call timings come from the database, so this page is built when it is opened.
+export const dynamic = "force-dynamic";
+
+const DAYS = 30;
+async function callTimings(): Promise<{ rows: Row[]; ok: boolean }> {
+  try {
+    const db = await getDb();
+    const since = new Date(Date.now() - DAYS * 86_400_000);
+    const rows = await db.select({ ackMs: schema.turnTimings.ackMs, nextMs: schema.turnTimings.nextMs, voice: schema.turnTimings.voice }).from(schema.turnTimings).where(gte(schema.turnTimings.at, since)).limit(20_000);
+    return { rows, ok: true };
+  } catch {
+    return { rows: [], ok: false };
+  }
+}
 
 const ms = (x: number) => (x < 1 ? x.toFixed(2) : x.toFixed(1));
 const pct = (hit: number, of: number) => `${Math.round((hit / of) * 100)}%`;
@@ -22,7 +39,12 @@ const Big = ({ label, value, unit, tone }: { label: string; value: string; unit?
   </div>
 );
 
-export default function Rigor() {
+const sec = (x: number) => `${(x / 1000).toFixed(1)} s`;
+
+export default async function Rigor() {
+  const calls = await callTimings();
+  const timing = summarise(calls.rows);
+  const turns = calls.rows.length;
   const d = data;
   const inj = d.injection;
   const shift = Math.max(...d.stability.map((s) => Math.abs(s.levels[0].mean - s.clean.overall)));
@@ -53,6 +75,41 @@ export default function Rigor() {
             <Note>
               Grading an answer, writing his reaction and choosing the next question, over {d.decision.samples.toLocaleString()} turns on one machine (Node {d.node.replace("v", "")}). It leaves out the network, the voice and any model call, so it is not the delay you hear. Before he speaks he waits for silence:{" "}
               {d.silence.byLength.map((r) => `${r.label.toLowerCase()} ${r.seconds} s`).join(", ")}. Those waits are read from the turn-taking rules.
+            </Note>
+          </Card>
+
+          <Card title="Voice turnaround on real calls">
+            {!calls.ok ? (
+              <Note>The timings could not be read just now.</Note>
+            ) : turns === 0 ? (
+              <Note>No calls have reported a timing yet. Each interview a browser finishes adds one number per turn.</Note>
+            ) : (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full min-w-[30rem] text-left text-sm">
+                  <thead>
+                    <tr className="text-muted">
+                      <th className="pb-2 font-normal">His voice</th>
+                      <th className="pb-2 text-right font-normal">First sound, p50 / p95</th>
+                      <th className="pb-2 text-right font-normal">Reaction or next question, p50 / p95</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {timing.map((t) => (
+                      <tr key={t.voice} className="border-t border-line">
+                        <td className="py-2">{t.voice === "natural" ? "Natural voice" : "Browser voice"}</td>
+                        {[t.ack, t.next].map((c, i) => (
+                          <td key={i} className="py-2 text-right tabular-nums">
+                            {!c ? "no turns" : c.n < MIN_TURNS ? `${c.n} turns, too few to rate` : `${sec(c.p50)} / ${sec(c.p95)} (${c.n.toLocaleString()} turns)`}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <Note>
+              Reported by the browsers of people who used the app in the last {DAYS} days, unverified, and only numbers: nothing says who or what was said. The clock starts when the app judges your turn over, so the silence it waits for first is not counted. The first sound is his short acknowledgement, which is fetched ahead; the second is the first sound of what he says after your answer is graded, so it includes the network and any model call. Phones, slow connections and a busy browser all show up here.
             </Note>
           </Card>
 

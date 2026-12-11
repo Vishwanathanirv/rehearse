@@ -210,6 +210,16 @@ export function useVoice() {
   const playing = useRef<AudioBufferSourceNode | null>(null);
   const mouthRaf = useRef<number | null>(null);
   const audioCache = useRef(new Map<string, Promise<ArrayBuffer | null>>());
+  // One waiting listener for the moment his next line first reaches the speakers. It fires once, then clears itself.
+  const firstAudio = useRef<((kind: "natural" | "browser") => void) | null>(null);
+  const onFirstAudio = useCallback((cb: ((kind: "natural" | "browser") => void) | null) => {
+    firstAudio.current = cb;
+  }, []);
+  const heard = useCallback((kind: "natural" | "browser") => {
+    const cb = firstAudio.current;
+    firstAudio.current = null;
+    cb?.(kind);
+  }, []);
 
   const fetchSpeech = useCallback((text: string): Promise<ArrayBuffer | null> => {
     if (natural.current === "off") return Promise.resolve(null);
@@ -265,13 +275,14 @@ export function useVoice() {
         setMouth(0);
         resolve();
       };
+      u.onstart = () => heard("browser");
       u.onend = done;
       u.onerror = done;
       setVoiceKind("browser");
       setSpeaking(true);
       window.speechSynthesis.speak(u);
     });
-  }, []);
+  }, [heard]);
 
   const speak = useCallback(
     async (text: string) => {
@@ -313,6 +324,7 @@ export function useVoice() {
             setVoiceKind("natural");
             setSpeaking(true);
             src.start();
+            heard("natural");
             tick();
           });
         } catch {
@@ -321,7 +333,7 @@ export function useVoice() {
       }
       return speakBrowser(text);
     },
-    [fetchSpeech, speakBrowser],
+    [fetchSpeech, speakBrowser, heard],
   );
 
   const silence = useCallback(() => {
@@ -382,5 +394,5 @@ export function useVoice() {
     stopMeter();
   }, []);
 
-  return { hold, release, supported, listening, speaking, finalText, interim, level, error, start, stop, speak, silence, setError, mouth, voiceKind, prefetch, quietFor, stream: () => stream.current };
+  return { hold, release, supported, listening, speaking, finalText, interim, level, error, start, stop, speak, silence, setError, mouth, voiceKind, prefetch, onFirstAudio, quietFor, stream: () => stream.current };
 }

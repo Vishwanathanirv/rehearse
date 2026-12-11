@@ -102,6 +102,18 @@ export const apiKeys = pgTable(
   (t) => [uniqueIndex("api_keys_hash_idx").on(t.hash)],
 );
 
+/**
+ * How long his voice took to answer, measured in a visitor's browser. Two numbers and a voice kind, nothing about the
+ * person or the interview, so there is nothing to protect and nothing to link back.
+ */
+export const turnTimings = pgTable("turn_timings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  ackMs: integer("ack_ms"),
+  nextMs: integer("next_ms"),
+  voice: text("voice").notNull(),
+});
+
 /** An interview made through the API: who made it, who sits it, where the result goes. */
 export type InviteConfig = { role: string; level: string; focus: string; totalQuestions: number; strictness: "standard" | "bar_raiser" };
 
@@ -198,6 +210,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS api_keys_hash_idx ON api_keys (hash);
 
 ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS internal boolean NOT NULL DEFAULT false;
 ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS webhook_secret_enc text;
+
+CREATE TABLE IF NOT EXISTS turn_timings (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  at timestamptz NOT NULL DEFAULT now(),
+  ack_ms integer,
+  next_ms integer,
+  voice text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS turn_timings_at_idx ON turn_timings (at);
 
 CREATE TABLE IF NOT EXISTS invites (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

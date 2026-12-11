@@ -68,6 +68,7 @@ export async function fakeVoice(page: Page, answers: string[]) {
     const said: string[] = ((window as unknown as { __said: string[] }).__said = []);
     window.speechSynthesis.speak = (u: SpeechSynthesisUtterance) => {
       said.push(u.text);
+      setTimeout(() => u.onstart?.(new Event("start") as SpeechSynthesisEvent), 5);
       setTimeout(() => u.onend?.(new Event("end") as SpeechSynthesisEvent), 30);
     };
   }, answers);
