@@ -9,6 +9,9 @@ export type Task = {
   fn: string;
   prompt: string;
   starter: string;
+  /** The same task in Python: the function to define and its starting text. */
+  fnPy: string;
+  starterPy: string;
   tests: { name: string; args: unknown[]; ok: (out: unknown, args: unknown[]) => boolean }[];
   /** An input of size n built to be the slow case for a careless solution. */
   scale: (n: number) => unknown[];
@@ -25,6 +28,8 @@ export const TASKS: Task[] = [
     fn: "firstDuplicate",
     prompt: "Return the first value that has already appeared earlier in the array, reading left to right. Return -1 when every value is different.",
     starter: "function firstDuplicate(nums) {\n  \n}\n",
+    fnPy: "first_duplicate",
+    starterPy: "def first_duplicate(nums):\n    pass\n",
     tests: [
       { name: "empty array", args: [[]], ok: (o) => o === -1 },
       { name: "all different", args: [[3, 1, 4, 5]], ok: (o) => o === -1 },
@@ -43,6 +48,8 @@ export const TASKS: Task[] = [
     fn: "twoSum",
     prompt: "Return the indices [i, j] with i < j of two numbers that add up to the target, or null when no pair does. Any valid pair is accepted.",
     starter: "function twoSum(nums, target) {\n  \n}\n",
+    fnPy: "two_sum",
+    starterPy: "def two_sum(nums, target):\n    pass\n",
     tests: [
       { name: "a pair in the middle", args: [[2, 7, 11, 15], 9], ok: (o, [a, t]) => valid(a as number[], t as number, o) },
       { name: "no pair", args: [[1, 2, 3], 100], ok: (o) => o === null },
@@ -60,6 +67,8 @@ export const TASKS: Task[] = [
     fn: "mergeIntervals",
     prompt: "Given [start, end] pairs in any order, return them merged: overlapping or touching pairs become one, sorted by start. Do not change the input.",
     starter: "function mergeIntervals(intervals) {\n  \n}\n",
+    fnPy: "merge_intervals",
+    starterPy: "def merge_intervals(intervals):\n    pass\n",
     tests: [
       { name: "empty", args: [[]], ok: (o) => same(o, []) },
       { name: "no overlap", args: [[[1, 2], [4, 5]]], ok: (o) => same(o, [[1, 2], [4, 5]]) },

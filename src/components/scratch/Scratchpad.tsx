@@ -9,40 +9,67 @@ import type { ScratchPayload } from "@/lib/validation";
 
 type Reply = { id: number; kind: "test" | "profile"; result?: Ran | Profile | { error: string }; error?: string };
 type Outcome = Reply | { timeout: true } | { failed: string };
+type Language = "javascript" | "python";
 
-/** One runner at a time. A run that overstays is cut off by terminating the worker, which no loop survives. */
-function useRunner() {
+/**
+ * One runner at a time. A run that overstays is cut off by terminating the worker, which no loop survives.
+ * The Python runner is only created when Python is chosen, and its first start downloads Pyodide (about 13 MB, from
+ * this site), so a run waits for it to be ready and the wait does not count against the run's time limit.
+ */
+function useRunner(language: Language) {
   const worker = useRef<Worker | null>(null);
+  const ready = useRef<Promise<boolean>>(Promise.resolve(true));
+  const [loading, setLoading] = useState(false);
   const seq = useRef(0);
   const pending = useRef(new Map<number, (m: Outcome) => void>());
   const spawn = useCallback(() => {
     worker.current?.terminate();
-    const w = new Worker("/scratch-worker.js");
-    w.onmessage = (e: MessageEvent<Reply>) => {
+    const py = language === "python";
+    const w = py ? new Worker("/scratch-py-worker.js", { type: "module" }) : new Worker("/scratch-worker.js");
+    let settle: (ok: boolean) => void = () => {};
+    if (py) {
+      ready.current = new Promise<boolean>((resolve) => {
+        settle = resolve;
+        setTimeout(() => resolve(false), 90_000);
+      });
+    } else ready.current = Promise.resolve(true);
+    w.onmessage = (e: MessageEvent<Reply & { ready?: boolean }>) => {
+      if (e.data.kind === ("warm" as Reply["kind"])) {
+        settle(Boolean(e.data.ready));
+        return;
+      }
       pending.current.get(e.data.id)?.(e.data);
       pending.current.delete(e.data.id);
     };
     w.onerror = () => {
+      settle(false);
       for (const done of pending.current.values()) done({ failed: "The runner could not start in this browser." });
       pending.current.clear();
     };
     worker.current = w;
-  }, []);
+    if (py) {
+      w.postMessage({ id: 0, kind: "warm" });
+      void ready.current.then(() => setLoading(false));
+    }
+  }, [language]);
   useEffect(() => {
     try {
       spawn();
     } catch {
       /* reported when a run is asked for */
     }
+    setLoading(language === "python");
     const p = pending.current;
     return () => {
       worker.current?.terminate();
       p.clear();
     };
-  }, [spawn]);
-  return useCallback(
-    (kind: "test" | "profile", code: string, task: string, limitMs: number) =>
-      new Promise<Outcome>((resolve) => {
+  }, [spawn, language]);
+  const run = useCallback(
+    async (kind: "test" | "profile", code: string, task: string, limitMs: number): Promise<Outcome> => {
+      if (!worker.current) return { failed: "The runner could not start in this browser." };
+      if (!(await ready.current)) return { failed: language === "python" ? "Python could not load. Check your connection and try again." : "The runner could not start in this browser." };
+      return new Promise<Outcome>((resolve) => {
         if (!worker.current) return resolve({ failed: "The runner could not start in this browser." });
         const id = ++seq.current;
         const timer = setTimeout(() => {
@@ -55,9 +82,11 @@ function useRunner() {
           resolve(m);
         });
         worker.current.postMessage({ id, kind, code, task });
-      }),
-    [spawn],
+      });
+    },
+    [spawn, language],
   );
+  return { run, loading };
 }
 
 const fmt = (ms: number) => (ms < 0.01 ? "<0.01 ms" : ms < 10 ? `${ms.toFixed(2)} ms` : ms < 1000 ? `${ms.toFixed(0)} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -66,16 +95,20 @@ type TestState = { ran: true; passed: number; total: number; failing: string[]; 
 type Growth = { fit: Fit | null; samples: Sample[]; stoppedAt: number | null } | { message: string } | null;
 
 function CodeTab({ events, onSnapshot }: { events: React.MutableRefObject<EditEvent[]>; onSnapshot: (c: ScratchPayload["code"]) => void }) {
-  const run = useRunner();
+  const [language, setLanguage] = useState<Language>("javascript");
+  const { run, loading } = useRunner(language);
   const [taskId, setTaskId] = useState(TASKS[0].id);
   const task = taskById(taskId)!;
-  const [code, setCode] = useState<Record<string, string>>(() => Object.fromEntries(TASKS.map((t) => [t.id, t.starter])));
+  const key = `${language}:${taskId}`;
+  const starter = language === "python" ? task.starterPy : task.starter;
+  const indent = language === "python" ? "    " : "  ";
+  const [code, setCode] = useState<Record<string, string>>(() => Object.fromEntries(TASKS.flatMap((t) => [[`javascript:${t.id}`, t.starter], [`python:${t.id}`, t.starterPy]])));
   const [tests, setTests] = useState<TestState>(null);
   const [growth, setGrowth] = useState<Growth>(null);
   const [busy, setBusy] = useState<"test" | "profile" | null>(null);
   const pasted = useRef(false);
   const [tick, setTick] = useState(0);
-  const source = code[taskId];
+  const source = code[key];
   const prov = useMemo(() => summarise(events.current), [tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const note = (e: EditEvent) => {
@@ -119,15 +152,30 @@ function CodeTab({ events, onSnapshot }: { events: React.MutableRefObject<EditEv
     if (!tests || "fatal" in tests) return onSnapshot(null);
     onSnapshot({
       task: taskId as NonNullable<ScratchPayload["code"]>["task"],
+      language,
       passed: tests.passed,
       total: tests.total,
       growth: g?.fit ? { label: g.fit.label, tooFast: g.fit.tooFast, slope: g.fit.slope === null ? null : +g.fit.slope.toFixed(2), good: goodLabel, slower, stoppedAt: g.stoppedAt, samples: g.samples.map((s) => ({ n: s.n, ms: +s.ms.toFixed(3) })) } : null,
       provenance: prov,
     });
-  }, [tests, g, taskId, goodLabel, slower, prov, onSnapshot]);
+  }, [tests, g, taskId, language, goodLabel, slower, prov, onSnapshot]);
 
   return (
     <div className="space-y-4">
+      <div role="group" aria-label="Language" className="flex items-center gap-2">
+        {(["javascript", "python"] as const).map((l) => (
+          <button
+            key={l}
+            type="button"
+            aria-pressed={language === l}
+            onClick={() => (setLanguage(l), setTests(null), setGrowth(null))}
+            className={`rounded-full border px-3 py-1 text-sm ${language === l ? "border-accent bg-accent/15 text-white" : "border-white/20 text-white/60 hover:text-white"}`}
+          >
+            {l === "javascript" ? "JavaScript" : "Python"}
+          </button>
+        ))}
+        {language === "python" && loading && <span role="status" className="text-xs text-white/50">Loading Python, about 13 MB, once…</span>}
+      </div>
       <div>
         <label className="text-xs uppercase tracking-wider text-white/50" htmlFor="sp-task">
           Problem
@@ -161,28 +209,28 @@ function CodeTab({ events, onSnapshot }: { events: React.MutableRefObject<EditEv
             e.preventDefault();
             const el = e.currentTarget;
             const a = el.selectionStart;
-            const next = `${source.slice(0, a)}  ${source.slice(el.selectionEnd)}`;
-            setCode({ ...code, [taskId]: next });
-            note({ t: Date.now(), kind: "type", chars: 2 });
-            requestAnimationFrame(() => el.setSelectionRange(a + 2, a + 2));
+            const next = `${source.slice(0, a)}${indent}${source.slice(el.selectionEnd)}`;
+            setCode({ ...code, [key]: next });
+            note({ t: Date.now(), kind: "type", chars: indent.length });
+            requestAnimationFrame(() => el.setSelectionRange(a + indent.length, a + indent.length));
           }
         }}
         onChange={(e) => {
           const grew = e.target.value.length - source.length;
           if (pasted.current) pasted.current = false;
           else if (grew > 0) note({ t: Date.now(), kind: "type", chars: grew });
-          setCode({ ...code, [taskId]: e.target.value });
+          setCode({ ...code, [key]: e.target.value });
         }}
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn btn-accent" onClick={() => void runTests()} disabled={busy !== null}>
+        <button type="button" className="btn btn-accent" onClick={() => void runTests()} disabled={busy !== null || loading}>
           {busy === "test" ? "Running…" : "Run tests"}
         </button>
-        <button type="button" className="rounded-full border border-white/25 px-4 py-2 text-sm hover:bg-white/10 disabled:opacity-40" onClick={() => void measure()} disabled={busy !== null}>
+        <button type="button" className="rounded-full border border-white/25 px-4 py-2 text-sm hover:bg-white/10 disabled:opacity-40" onClick={() => void measure()} disabled={busy !== null || loading}>
           {busy === "profile" ? "Measuring…" : "Measure growth"}
         </button>
-        <button type="button" className="ml-auto text-sm text-white/50 hover:text-white" onClick={() => (setCode({ ...code, [taskId]: task.starter }), setTests(null), setGrowth(null))}>
+        <button type="button" className="ml-auto text-sm text-white/50 hover:text-white" onClick={() => (setCode({ ...code, [key]: starter }), setTests(null), setGrowth(null))}>
           Reset
         </button>
       </div>

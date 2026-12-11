@@ -12,7 +12,7 @@ let b: string;
 let iv: string;
 
 const prov = { typed: 120, pasted: 0, pastes: 0, blocks: 0, largestPaste: 0, pastedShare: 0, blurs: 0, blurredSec: 0, longestBurst: 60, sessionSec: 90 };
-const code = { task: "first-duplicate" as const, passed: 7, total: 7, growth: { label: "O(n)", tooFast: false, slope: 1.02, good: "O(n)", slower: false, stoppedAt: null, samples: [{ n: 100, ms: 0.01 }, { n: 1000, ms: 0.1 }] }, provenance: prov };
+const code = { task: "first-duplicate" as const, language: "javascript" as const, passed: 7, total: 7, growth: { label: "O(n)", tooFast: false, slope: 1.02, good: "O(n)", slower: false, stoppedAt: null, samples: [{ n: 100, ms: 0.01 }, { n: 1000, ms: 0.1 }] }, provenance: prov };
 
 beforeAll(async () => {
   const { getDb, schema } = await import("@/lib/db");
@@ -53,4 +53,15 @@ describe("what the scratchpad may save", () => {
     ["a novel in the source field", { code: { ...code, task: "x".repeat(5000) } }],
     ["NaN", { code: { ...code, growth: { ...code.growth, slope: NaN } } }],
   ])("refuses %s", (_n, body) => expect(ScratchInput.safeParse(body).success).toBe(false));
+});
+
+describe("the language of a save", () => {
+  const { language: _kept, ...without } = code; // eslint-disable-line @typescript-eslint/no-unused-vars
+  it("is JavaScript when an older page does not send one, and Python when it says so", () => {
+    expect(ScratchInput.parse({ code: without }).code?.language).toBe("javascript");
+    expect(ScratchInput.parse({ code: { ...code, language: "python" } }).code?.language).toBe("python");
+  });
+  it("refuses a language that is not offered", () => {
+    expect(ScratchInput.safeParse({ code: { ...code, language: "ruby" } }).success).toBe(false);
+  });
 });

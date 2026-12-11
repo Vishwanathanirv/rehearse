@@ -30,6 +30,13 @@ const csp = [
  */
 const runnerCsp = "default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'";
 
+/**
+ * The Python runner is a module worker that loads Pyodide from this site and nothing else. Candidate code is Python, not
+ * JavaScript, so it gets no eval. It can fetch from this site, which only ever reaches what the candidate can already
+ * reach in their own browser.
+ */
+const pythonCsp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
+
 const securityHeaders = [
   { key: "Content-Security-Policy", value: csp },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
@@ -52,7 +59,17 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
-      { source: "/((?!scratch-worker\\.js$).*)", headers: securityHeaders },
+      { source: "/((?!scratch-worker\\.js$|scratch-py-worker\\.js$).*)", headers: securityHeaders },
+      {
+        source: "/scratch-py-worker.js",
+        headers: [
+          { key: "Content-Security-Policy", value: pythonCsp },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Cache-Control", value: "public, max-age=0, must-revalidate" },
+        ],
+      },
+      // About 13 MB, fetched only when someone switches the scratchpad to Python. The names carry no version, so a day, not a year.
+      { source: "/pyodide/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=86400" }] },
       {
         source: "/scratch-worker.js",
         headers: [

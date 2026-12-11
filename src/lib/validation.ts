@@ -63,6 +63,7 @@ export const ScratchInput = z.object({
   code: z
     .object({
       task: z.enum(["first-duplicate", "two-sum", "merge-intervals"]),
+      language: z.enum(["javascript", "python"]).default("javascript"),
       passed: z.number().int().min(0).max(30),
       total: z.number().int().min(1).max(30),
       growth: z

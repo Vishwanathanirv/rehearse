@@ -14,3 +14,14 @@ await build({
   minify: true,
   legalComments: "none",
 });
+
+// The Python runner is a module worker: Pyodide is an ES module, and the worker loads it from /pyodide.
+await build({
+  entryPoints: [join(root, "src/lib/engine/scratchPyWorker.ts")],
+  outfile: join(root, "public/scratch-py-worker.js"),
+  bundle: true,
+  format: "esm",
+  target: "es2022",
+  minify: true,
+  legalComments: "none",
+});

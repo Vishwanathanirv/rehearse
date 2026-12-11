@@ -14,7 +14,7 @@ Live: https://ai-mock-interviews-v2-gules.vercel.app (no sign-up)
 - Every topic score shows a range and the exact words behind it, stamped by time, with how a senior answers it
 - Strips instructions aimed at the grader out of an answer. It catches the phrasings it knows, about a quarter of new ones (see `/rigor`). Names and colleges are blinded before grading
 - Watch a graded session with no sign-in: four scripted candidates, with the voice, the ladder and the ranges moving together, at `/replay`
-- An optional scratchpad on technical interviews: code that runs on your device against hidden tests, with a measured growth class and a note on what was pasted
+- An optional scratchpad on technical interviews: JavaScript or Python that runs on your device against hidden tests, with a measured growth class and a note on what was pasted. Python is downloaded only when you pick it
 - One invite link for a cohort, at `/invites`: everyone who opens it gets their own interview, and the person who shared it sees a roster and a CSV. Candidates see no score
 - An API and a drop-in button for companies to run it as a screen, at `/developers`
 - `/rigor`: speed, grade stability under transcript noise, how often an injected instruction is caught, and whether the ranges hold, all re-measured by `npm run rigor`

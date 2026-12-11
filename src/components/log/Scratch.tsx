@@ -16,7 +16,10 @@ export function Scratch({ notes }: { notes: ScratchPayload[] }) {
         {code.map((c, i) => (
           <div key={`c${i}`} className="card p-5 text-sm leading-relaxed">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="font-medium">{title(c.task)}</span>
+              <span className="font-medium">
+                {title(c.task)}
+                <span className="ml-2 text-xs font-normal text-muted">{c.language === "python" ? "Python" : "JavaScript"}</span>
+              </span>
               <span className={`font-mono tabular-nums ${c.passed === c.total ? "text-good" : "text-warn"}`}>
                 {c.passed} of {c.total} tests
               </span>
