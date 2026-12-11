@@ -15,7 +15,7 @@ export const POST = handle(async (req: Request, { params }: Ctx) => {
   if (!rateLimit(`scratch:${s.sub}`, 20, 60_000)) throw new HttpError(429, "Slow down a little and try again.");
   const { id } = await params;
   const input = await body(req, ScratchInput);
-  if (!input.code && !input.diagram) throw new HttpError(400, "There is nothing to save yet.");
+  if (!input.code) throw new HttpError(400, "There is nothing to save yet.");
   await saveScratch(s.sub, id, input);
   return NextResponse.json({ saved: true }, { status: 201 });
 });

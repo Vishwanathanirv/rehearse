@@ -26,7 +26,7 @@ type Props = {
   question: AskedQuestion;
   /** A company's screen: no spoken verdict and no report for the candidate. */
   screening?: boolean;
-  /** Offers the optional code and diagram scratchpad. The default stays voice only. */
+  /** Offers the optional code scratchpad. The default stays voice only. */
   scratchpad?: boolean;
 };
 

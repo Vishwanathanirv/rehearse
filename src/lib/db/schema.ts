@@ -3,6 +3,7 @@ import {
   uuid,
   text,
   integer,
+  boolean,
   real,
   timestamp,
   jsonb,
@@ -93,11 +94,35 @@ export const apiKeys = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** A key made for an invite link. Its secret is never shown or kept, so nothing outside can use it. */
+    internal: boolean("internal").notNull().default(false),
   },
   (t) => [uniqueIndex("api_keys_hash_idx").on(t.hash)],
 );
 
 /** An interview made through the API: who made it, who sits it, where the result goes. */
+export type InviteConfig = { role: string; level: string; focus: string; totalQuestions: number; strictness: "standard" | "bar_raiser" };
+
+/** A link a mentor or placement cell shares. Each visitor who starts it gets their own session. */
+export const invites = pgTable(
+  "invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    keyId: uuid("key_id")
+      .notNull()
+      .references(() => apiKeys.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    config: jsonb("config").$type<InviteConfig>().notNull(),
+    cap: integer("cap").notNull().default(100),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("invites_owner_idx").on(t.ownerId, t.createdAt)],
+);
+
 export const apiSessions = pgTable(
   "api_sessions",
   {
@@ -113,6 +138,9 @@ export const apiSessions = pgTable(
     idempotencyKey: text("idempotency_key"),
     webhookUrl: text("webhook_url"),
     requestHash: text("request_hash"),
+    inviteId: uuid("invite_id").references(() => invites.id, { onDelete: "set null" }),
+    /** What the candidate chose to be called. Free text from them, shown only to whoever made the invite. */
+    label: text("label"),
     delivery: jsonb("delivery").$type<{ eventId: string; claimedAt?: string; attempts: { at: string; status: number | null; error?: string }[]; deliveredAt: string | null } | null>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -166,6 +194,20 @@ CREATE TABLE IF NOT EXISTS api_keys (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS api_keys_hash_idx ON api_keys (hash);
 
+ALTER TABLE api_keys ADD COLUMN IF NOT EXISTS internal boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS invites (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key_id uuid NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  config jsonb NOT NULL,
+  cap integer NOT NULL DEFAULT 100,
+  closed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS invites_owner_idx ON invites (owner_id, created_at);
+
 CREATE TABLE IF NOT EXISTS api_sessions (
   interview_id uuid PRIMARY KEY REFERENCES interviews(id) ON DELETE CASCADE,
   key_id uuid NOT NULL REFERENCES api_keys(id) ON DELETE CASCADE,
@@ -176,6 +218,8 @@ CREATE TABLE IF NOT EXISTS api_sessions (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE api_sessions ADD COLUMN IF NOT EXISTS request_hash text;
+ALTER TABLE api_sessions ADD COLUMN IF NOT EXISTS invite_id uuid REFERENCES invites(id) ON DELETE SET NULL;
+ALTER TABLE api_sessions ADD COLUMN IF NOT EXISTS label text;
 CREATE UNIQUE INDEX IF NOT EXISTS api_sessions_idem_idx ON api_sessions (key_id, idempotency_key);
 
 CREATE TABLE IF NOT EXISTS scratch_notes (

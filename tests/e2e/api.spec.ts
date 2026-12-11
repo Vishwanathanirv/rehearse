@@ -121,3 +121,59 @@ test("the developers page shows docs to anyone and keys to a signed-in person", 
   await page.getByRole("button", { name: "Create key" }).click();
   await expect(page.getByText(/rk_live_[a-z2-7]{32}/)).toBeVisible();
 });
+
+test("a mentor makes one invite link, two people start it, and the mentor sees a roster and no one else can", async ({ browser }) => {
+  const mentor = await browser.newContext({ baseURL: BASE, storageState: await A.ctx.storageState() });
+  const page = await mentor.newPage();
+  await page.goto("/invites");
+  await page.getByLabel("Name, for your own list").fill("E2E cohort");
+  await page.getByRole("button", { name: "Create invite link" }).click();
+  const link = page.locator("code").filter({ hasText: "/join/" }).first();
+  await expect(link).toBeVisible();
+  const url = (await link.textContent())!.trim();
+  const id = url.split("/join/")[1];
+
+  // Two people open the same link in clean browsers. The page tells them what it is and asks only for a name.
+  for (const [who, name] of [["one", "Asha"], ["two", ""]] as const) {
+    const ctx = await browser.newContext({ baseURL: BASE });
+    const p = await ctx.newPage();
+    await p.goto(`/join/${id}`);
+    await expect(p.getByRole("heading", { name: /Backend/ })).toBeVisible();
+    await expect(p.getByText("You will not see a score")).toBeVisible();
+    if (name) await p.getByLabel(/Your name/).fill(name);
+    await p.getByRole("button", { name: "Start the interview" }).click();
+    await p.waitForURL(/\/interview\//, { timeout: 30_000 });
+    expect(who).toBeTruthy();
+    // A candidate is a screening account: the mentor pages are not theirs.
+    await p.goto("/invites");
+    await expect(p).toHaveURL(/\/login|\/embed\/done/);
+    await ctx.close();
+  }
+
+  await page.goto(`/invites/${id}`);
+  await expect(page.getByRole("heading", { name: "E2E cohort" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Asha" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Candidate 2" })).toBeVisible();
+  await expect(page.getByText("2 of 100 places used")).toBeVisible();
+  const csv = await A.ctx.get(`/api/invites/${id}/csv`);
+  expect(csv.status()).toBe(200);
+  expect(csv.headers()["content-type"]).toContain("text/csv");
+  expect(await csv.text()).toContain("Asha");
+
+  // Another account sees nothing of it.
+  expect((await B.ctx.get(`/api/invites/${id}/csv`)).status()).toBe(404);
+  expect((await B.ctx.delete(`/api/invites/${id}`)).status()).toBe(404);
+  const stranger = await pwRequest.newContext({ baseURL: BASE });
+  expect((await stranger.get(`/api/invites/${id}/csv`)).status()).toBe(401);
+  await stranger.dispose();
+
+  // Closing it stops new starts.
+  await page.getByRole("button", { name: "Close invite" }).click();
+  await expect(page.getByText("Closed")).toBeVisible();
+  const late = await browser.newContext({ baseURL: BASE });
+  const lp = await late.newPage();
+  await lp.goto(`/join/${id}`);
+  await expect(lp.getByText("closed or full")).toBeVisible();
+  await late.close();
+  await mentor.close();
+});

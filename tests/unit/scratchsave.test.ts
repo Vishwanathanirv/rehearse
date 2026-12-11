@@ -27,30 +27,30 @@ beforeAll(async () => {
 
 describe("saving from the scratchpad", () => {
   it("keeps the numbers in order and hands them back to the owner only", async () => {
-    await svc.saveScratch(a, iv, { code, diagram: null });
-    await svc.saveScratch(a, iv, { code: null, diagram: { boxes: 3, arrows: 2, asked: ["You have one database and no replica or failover. What happens when it goes down?"] } });
+    await svc.saveScratch(a, iv, { code });
+    await svc.saveScratch(a, iv, { code: { ...code, passed: 3 } });
     const got = await svc.scratchOf(a, iv);
     expect(got).toHaveLength(2);
     expect(got[0].code?.passed).toBe(7);
-    expect(got[1].diagram?.boxes).toBe(3);
+    expect(got[1].code?.passed).toBe(3);
     await expect(svc.scratchOf(b, iv)).rejects.toThrow();
-    await expect(svc.saveScratch(b, iv, { code, diagram: null })).rejects.toThrow();
+    await expect(svc.saveScratch(b, iv, { code })).rejects.toThrow();
   });
 });
 
 describe("what the scratchpad may save", () => {
-  it("accepts a normal save", () => expect(ScratchInput.safeParse({ code, diagram: null }).success).toBe(true));
+  it("accepts a normal save", () => expect(ScratchInput.safeParse({ code }).success).toBe(true));
   it("has no place for the code itself, and drops anything extra", () => {
-    const r = ScratchInput.safeParse({ code: { ...code, source: "function firstDuplicate(){}" }, diagram: null });
+    const r = ScratchInput.safeParse({ code: { ...code, source: "function firstDuplicate(){}" } });
     expect(r.success).toBe(true);
     expect(JSON.stringify(r.success && r.data)).not.toMatch(/source|function firstDuplicate/);
   });
   it.each([
-    ["an unknown task", { code: { ...code, task: "rm-rf" }, diagram: null }],
-    ["more passed than a sane suite", { code: { ...code, passed: 9999 }, diagram: null }],
-    ["a share over 100%", { code: { ...code, provenance: { ...prov, pastedShare: 3 } }, diagram: null }],
-    ["thousands of samples", { code: { ...code, growth: { ...code.growth, samples: Array.from({ length: 500 }, (_, n) => ({ n: n + 1, ms: 1 })) } }, diagram: null }],
-    ["a novel in a question", { code: null, diagram: { boxes: 1, arrows: 0, asked: ["x".repeat(5000)] } }],
-    ["NaN", { code: { ...code, growth: { ...code.growth, slope: NaN } }, diagram: null }],
+    ["an unknown task", { code: { ...code, task: "rm-rf" } }],
+    ["more passed than a sane suite", { code: { ...code, passed: 9999 } }],
+    ["a share over 100%", { code: { ...code, provenance: { ...prov, pastedShare: 3 } } }],
+    ["thousands of samples", { code: { ...code, growth: { ...code.growth, samples: Array.from({ length: 500 }, (_, n) => ({ n: n + 1, ms: 1 })) } } }],
+    ["a novel in the source field", { code: { ...code, task: "x".repeat(5000) } }],
+    ["NaN", { code: { ...code, growth: { ...code.growth, slope: NaN } } }],
   ])("refuses %s", (_n, body) => expect(ScratchInput.safeParse(body).success).toBe(false));
 });

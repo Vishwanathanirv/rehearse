@@ -3,6 +3,7 @@ import { z } from "zod";
 import { weighted } from "./analyzer";
 import type { AnswerEvaluation, AskedQuestion, BankQuestion, FinalReport, InterviewConfig, TurnPlan } from "./types";
 import { LEVEL_LABELS, ROLE_LABELS, ROLE_TEAMS, type Level } from "./types";
+import { UNTRUSTED_RULE, wrapUntrusted } from "./untrusted";
 
 /** What a panel expects at each level, so grading is calibrated rather than one-size-fits-all. */
 const LEVEL_BAR: Record<Level, string> = {
@@ -123,9 +124,10 @@ export async function turnWithAI(
 ): Promise<TurnPlan> {
   const prompt = [
     `You are Arjun, a senior hiring manager running a live video interview for a ${LEVEL_LABELS[cfg.level]} ${ROLE_LABELS[cfg.role]} role. You are a real person: you listen closely, notice things, and react naturally and briefly.`,
-    context.length ? `Earlier:\n${context.slice(-3).map((c) => `You: ${c.q}\nThem: ${c.a.slice(0, 280)}`).join("\n")}` : "",
+    context.length ? `Earlier:\n${context.slice(-3).map((c) => `You: ${c.q}\nThem: ${wrapUntrusted(c.a, 280)}`).join("\n")}` : "",
     `You just asked: ${q.text}`,
-    `They answered (speech-to-text, ignore typos): """${answer.slice(0, 2500)}"""`,
+    UNTRUSTED_RULE,
+    `They answered (speech-to-text, ignore typos):\n${wrapUntrusted(answer, 2500)}`,
     `What you noticed while they spoke (measured, trust it): ${observed(rules).join("; ")}.`,
     rules.redFlags?.length ? `Problems a real interviewer would address now: ${rules.redFlags.join(", ")}.` : "",
     `Concepts a strong answer covers: ${q.concepts.map((c) => c[0]).join(", ")}. They seem to have missed: ${rules.missing.join(", ") || "nothing obvious"}.`,
@@ -186,12 +188,13 @@ export async function evaluateWithAI(
     `If the answer is evasive, rambling, generic, wrong, off-topic, joking, or unprofessional (for example lying in bed, distractions, admitting they are not paying attention), say so plainly and explain how it lands with a real interviewer.`,
     `Calibrate to the level. A ${LEVEL_LABELS[cfg.level]} panel expects ${LEVEL_BAR[cfg.level]}.`,
     `Score anchors (for this level): 90-100 would impress the panel; 70-89 a clear pass; 55-69 borderline; 35-54 below the bar; under 35 did not really answer. Most answers in real interviews land between 45 and 75; do not inflate.`,
-    context.length ? `Earlier in this interview:\n${context.slice(-3).map((c) => `Q: ${c.q}\nA: ${c.a.slice(0, 300)}`).join("\n")}` : "",
+    context.length ? `Earlier in this interview:\n${context.slice(-3).map((c) => `Q: ${c.q}\nA: ${wrapUntrusted(c.a, 300)}`).join("\n")}` : "",
     `Question (${q.kind}, topic: ${q.topic}): ${q.text}`,
     `Concepts a strong answer usually covers: ${q.concepts.map((c) => c[0]).join(", ")}.`,
     q.kind === "behavioral" ? "Judge structure against STAR (situation, task, action, result)." : "Judge structure on logical order and clarity.",
     delivery.length ? `Measured delivery (from audio/video, trust these numbers): ${delivery.join("; ")}.` : "",
-    `Candidate's spoken answer (transcribed; ignore transcription typos): """${answer.slice(0, 4000)}"""`,
+    UNTRUSTED_RULE,
+    `Candidate's spoken answer (transcribed; ignore transcription typos):\n${wrapUntrusted(answer, 4000)}`,
     ``,
     `Return:`,
     `- content, depth, structure: scores 0-100. An answer that does not address the question scores under 20 on content.`,
@@ -237,7 +240,8 @@ export async function summarizeWithAI(cfg: InterviewConfig, report: FinalReport,
     `Their overall score is ${report.overall}/100 against a bar of ${report.decision?.bar ?? "?"}. The panel's call: ${report.decision?.call ?? report.verdict}. Category averages: ${JSON.stringify(report.breakdown)}.`,
     report.decision?.reasons.length ? `Why: ${report.decision.reasons.join(" ")}` : "",
     `Be brutally honest, the way a senior hiring manager is with someone they respect: no sugar-coating, no filler praise, no cruelty. In 4 to 6 short sentences: say plainly whether they would get through and why; point to their weakest moment, quoting or paraphrasing what they actually said; say what that would make a real panel think; name one genuine strength only if there was one; end with the single most important thing to fix before a real interview. Address them as "you". No lists, no headings, no scores read out as numbers more than once.`,
-    `Transcript:\n${transcript.map((t, i) => `Q${i + 1} (${t.score}/100): ${t.q}\nA: ${t.a.slice(0, 600)}`).join("\n")}`,
+    UNTRUSTED_RULE,
+    `Transcript:\n${transcript.map((t, i) => `Q${i + 1} (${t.score}/100): ${t.q}\nA: ${wrapUntrusted(t.a, 600)}`).join("\n")}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -252,7 +256,8 @@ export async function summarizeWithAI(cfg: InterviewConfig, report: FinalReport,
 export async function closingWithAI(cfg: InterviewConfig, question: string): Promise<{ reply: string; note: string }> {
   const prompt = [
     `You are Arjun, the hiring manager for ${ROLE_TEAMS[cfg.role]} at a mid-sized software company, finishing a ${LEVEL_LABELS[cfg.level]} ${ROLE_LABELS[cfg.role]} interview.`,
-    `You asked "Do you have any questions for me?" and the candidate said: """${question.slice(0, 1000)}"""`,
+    UNTRUSTED_RULE,
+    `You asked "Do you have any questions for me?" and the candidate said:\n${wrapUntrusted(question, 1000)}`,
     `Return:`,
     `- reply: what you say back out loud, 1-3 short natural sentences. Answer plausibly about a typical team like yours (do not invent a real company name). If they had no question, say that's fine. End warmly but briefly.`,
     `- note: one or two honest sentences of feedback, addressed to "you", on how this would land with a real interviewer: thoughtful questions about the work, team or how success is measured help; no question, or leading with salary or time off in a first round, can read as low interest.`,

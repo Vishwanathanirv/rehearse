@@ -39,7 +39,13 @@ test.beforeAll(async ({ browser }) => {
   await page.getByRole("button", { name: /Backend Developer/ }).click();
   await page.getByRole("button", { name: "Junior" }).click();
   await page.getByLabel("Number of questions").fill("3");
+  // The resume and job description are read once to pick topics and are never kept.
+  await page.getByText("Tailor to your resume and the job").click();
+  await page.getByLabel("Resume").fill("Built Postgres indexes and Redis caching for a payments API. resume-marker-q7");
+  await page.getByLabel("Job description").fill("Backend engineer: databases, caching, query performance.");
+  const created = page.waitForRequest((r) => r.url().endsWith("/api/interviews") && r.method() === "POST");
   await page.getByRole("button", { name: "Start interview" }).click();
+  expect((await created).postData()).toContain("resume-marker-q7");
   await page.getByRole("button", { name: "Join interview" }).click();
   id = page.url().split("/interview/")[1].split(/[?#]/)[0];
 });
@@ -107,25 +113,6 @@ test("a pasted block is noted, typed code is not", async () => {
   await expect(page.getByText(/not a verdict/)).toBeVisible();
 });
 
-test("the diagram finds the single database, and a replica answers it", async () => {
-  await openPad();
-  await page.getByRole("tab", { name: "Diagram" }).click();
-  for (const k of ["Client", "App server", "Database"]) await page.getByRole("button", { name: `+ ${k}`, exact: true }).click();
-  await page.getByRole("button", { name: "Draw arrows" }).click();
-  const box = (t: string) => page.locator("svg text", { hasText: new RegExp(`^${t}$`) });
-  await box("Client").click();
-  await box("App server").click();
-  await box("Database").click();
-  await expect(page.getByText("You have one database and no replica or failover. What happens when it goes down?")).toBeVisible();
-  await page.getByRole("button", { name: "Drawing arrows" }).click();
-  await page.getByRole("button", { name: "+ Replica", exact: true }).click();
-  await page.getByRole("button", { name: "Draw arrows" }).click();
-  await box("Database").click();
-  await box("Replica").click();
-  await expect(page.getByText("You have one database and no replica or failover.")).toHaveCount(0);
-  await expect(page.getByText(/only one/)).toBeVisible();
-});
-
 test("Escape closes the scratchpad and the call is still there", async () => {
   await openPad();
   await page.keyboard.press("Escape");
@@ -138,13 +125,6 @@ test("saved measurements reach the report, and the code does not", async () => {
   await page.getByLabel("Your code").fill(LINEAR + " // my-secret-comment");
   await page.getByRole("button", { name: "Run tests" }).click();
   await expect(page.getByText("7 of 7 hidden tests pass")).toBeVisible();
-  await page.getByRole("tab", { name: "Diagram" }).click();
-  for (const k of ["Client", "App server", "Database"]) await page.getByRole("button", { name: `+ ${k}`, exact: true }).click();
-  await page.getByRole("button", { name: "Draw arrows" }).click();
-  const box = (t: string) => page.locator("svg text", { hasText: new RegExp(`^${t}$`) });
-  await box("Client").click();
-  await box("App server").click();
-  await box("Database").click();
   const saved = page.waitForResponse((r) => r.url().includes("/scratchpad") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Save to my report" }).click();
   expect((await saved).status()).toBe(201);
@@ -156,7 +136,7 @@ test("saved measurements reach the report, and the code does not", async () => {
   await page.goto(`/report/${id}`);
   const section = page.getByRole("region", { name: "Scratchpad" });
   await expect(section.getByText("7 of 7 tests")).toBeVisible();
-  await expect(section.getByText("You have one database and no replica or failover.")).toBeVisible();
   await expect(section.getByText("Your code is not kept")).toBeVisible();
   expect(await page.content()).not.toContain("my-secret-comment");
+  expect(await page.content()).not.toContain("resume-marker-q7");
 });

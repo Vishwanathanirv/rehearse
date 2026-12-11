@@ -18,6 +18,9 @@ export const NewInterviewInput = z.object({
   focus: z.enum(FOCUSES),
   totalQuestions: z.number().int().min(3).max(10),
   targets: z.array(z.string().trim().min(1).max(60)).max(6).optional(),
+  /** Read once to pick topics, never stored. */
+  resumeText: z.string().max(20_000).optional(),
+  jdText: z.string().max(20_000).optional(),
 });
 
 const n = (max: number) => z.number().finite().min(0).max(max);
@@ -55,7 +58,7 @@ export const VideoInput = z.object({
 const num = (max: number) => z.number().finite().min(0).max(max);
 const text = (max: number) => z.string().trim().max(max);
 
-/** What the scratchpad may save: measured numbers and the questions the diagram raised. Never the code. */
+/** What the scratchpad may save: measured numbers. Never the code. */
 export const ScratchInput = z.object({
   code: z
     .object({
@@ -87,7 +90,6 @@ export const ScratchInput = z.object({
       }),
     })
     .nullable(),
-  diagram: z.object({ boxes: z.number().int().min(0).max(200), arrows: z.number().int().min(0).max(1000), asked: z.array(text(300)).max(20) }).nullable(),
 });
 export type ScratchPayload = z.infer<typeof ScratchInput>;
 

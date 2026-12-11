@@ -1,33 +1,22 @@
 import Link from "next/link";
 import { AppHeader } from "@/components/AppHeader";
 import { GuestButton } from "@/components/GuestButton";
-import { HonestDemo } from "@/components/home/HonestDemo";
 import { SkillDemo } from "@/components/home/SkillDemo";
-import { TurnDemo } from "@/components/home/TurnDemo";
 import { VoiceStrip } from "@/components/home/VoiceStrip";
 import { Warmup } from "@/components/home/Warmup";
+import { SiteFooter } from "@/components/SiteFooter";
 import { getSession } from "@/lib/auth/session";
 
 /**
- * The home page is the product's own instruments, running live: the pitch tracker, the
- * turn-taking rule, the skill estimate and the red-flag check are the same code that runs
- * during an interview, not illustrations of it.
+ * The home page is the product's own instruments, running live: the pitch tracker and the
+ * skill estimate are the same code that runs during an interview, not illustrations of it. The
+ * turn-taking rule and the red-flag check are shown inside a graded session, not here.
  */
 const ROWS = [
-  {
-    title: "He waits until you're actually done.",
-    body: "There's no answer button to press. Arjun listens for silence, and how long he waits depends on what you've said: a short answer gets 2.5 seconds in case you're still thinking, a long one gets less. Say “that's it” and he replies right away. Ask him to repeat and he will.",
-    demo: <TurnDemo />,
-  },
   {
     title: "One good answer doesn't prove you know it.",
     body: "Each topic keeps a running estimate of your skill with an honest range around it. Lucky once? The range stays wide. Consistent? It tightens. A topic only counts as strong when even the low end of the range clears the line, and weak topics come back sooner.",
     demo: <SkillDemo />,
-  },
-  {
-    title: "He tells you what a real interviewer would think.",
-    body: "Before grading what you said, Arjun checks how you said it. Lying in bed, joking around, or giving up gets called out first, because in a real interview that's what ends it.",
-    demo: <HonestDemo />,
   },
 ];
 
@@ -85,6 +74,7 @@ export default async function Home() {
           <p className="mt-6 text-sm text-faint">Voice only, like a real interview. Use Chrome or Edge on a computer.</p>
         </section>
       </main>
+      <SiteFooter />
     </div>
   );
 }

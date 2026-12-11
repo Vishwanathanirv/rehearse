@@ -7,8 +7,7 @@ const title = (id: string) => TASKS.find((t) => t.id === id)?.title ?? id;
 /** What the candidate chose to keep from the scratchpad. Numbers and questions only: the code is not stored. */
 export function Scratch({ notes }: { notes: ScratchPayload[] }) {
   const code = notes.filter((n) => n.code).map((n) => n.code!);
-  const dia = notes.filter((n) => n.diagram).map((n) => n.diagram!);
-  if (!code.length && !dia.length) return null;
+  if (!code.length) return null;
   return (
     <section aria-label="Scratchpad" className="mt-10">
       <h2 className="border-b-[1.5px] border-pen/70 pb-2 font-display text-xl font-semibold">Scratchpad</h2>
@@ -30,23 +29,6 @@ export function Scratch({ notes }: { notes: ScratchPayload[] }) {
               </p>
             )}
             {describe(c.provenance as Provenance) && <p className="mt-2 text-xs text-faint">{describe(c.provenance as Provenance)} This describes the editor only, not where text came from. Results come from the candidate&apos;s own browser and are self-reported.</p>}
-          </div>
-        ))}
-        {dia.map((d, i) => (
-          <div key={`d${i}`} className="card p-5 text-sm leading-relaxed">
-            <div className="font-medium">Architecture sketch</div>
-            <p className="mt-1 text-muted">
-              {d.boxes} boxes, {d.arrows} arrows.
-            </p>
-            {d.asked.length ? (
-              <ul className="mt-2 list-disc space-y-1 pl-5">
-                {d.asked.map((q) => (
-                  <li key={q}>{q}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 text-good">No single box took the whole path down.</p>
-            )}
           </div>
         ))}
       </div>

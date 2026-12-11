@@ -45,6 +45,8 @@ export function SetupForm() {
   const [level, setLevel] = useState<Level>("junior");
   const [focus, setFocus] = useState<Focus>("mixed");
   const [count, setCount] = useState(5);
+  const [resume, setResume] = useState("");
+  const [jd, setJd] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,7 +56,7 @@ export function SetupForm() {
     const res = await fetch("/api/interviews", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ role, level, focus, totalQuestions: count }),
+      body: JSON.stringify({ role, level, focus, totalQuestions: count, ...(resume.trim() ? { resumeText: resume } : {}), ...(jd.trim() ? { jdText: jd } : {}) }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) router.push(`/interview/${data.id}`);
@@ -114,6 +116,21 @@ export function SetupForm() {
         <input type="range" min={3} max={10} value={count} onChange={(e) => setCount(Number(e.target.value))} className="w-full max-w-sm accent-[var(--accent)]" aria-label="Number of questions" />
         <p className="mt-1 text-sm text-faint">About {count * 2} minutes. Follow-up questions count towards the total.</p>
       </fieldset>
+
+      <details className="group">
+        <summary className="cursor-pointer font-medium">Tailor to your resume and the job</summary>
+        <p className="mt-2 text-sm text-faint">Optional. Read once to pick which topics to ask about. Only the topic names are kept, not the text.</p>
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <label className="block text-sm">
+            <span className="text-muted">Resume</span>
+            <textarea value={resume} onChange={(e) => setResume(e.target.value.slice(0, 20000))} rows={7} className="mt-1 w-full rounded-lg border border-line bg-transparent p-3 text-sm" />
+          </label>
+          <label className="block text-sm">
+            <span className="text-muted">Job description</span>
+            <textarea value={jd} onChange={(e) => setJd(e.target.value.slice(0, 20000))} rows={7} className="mt-1 w-full rounded-lg border border-line bg-transparent p-3 text-sm" />
+          </label>
+        </div>
+      </details>
 
       {error && (
         <p role="alert" className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">

@@ -57,9 +57,17 @@ export async function createKey(userId: string, name: string) {
   return { id: row.id, name: row.name, prefix, key, webhookSecret: await webhookSecret(authSecret(), row.id) };
 }
 
+/** A key for one invite link. Nobody is shown its secret, and none is kept, so it can only be used from inside. */
+export async function createInternalKey(userId: string, name: string): Promise<Key> {
+  const db = await getDb();
+  const { prefix } = newKey();
+  const [row] = await db.insert(schema.apiKeys).values({ userId, name: name.trim().slice(0, 60) || "Invite", prefix, hash: await hashKey(newKey().key), internal: true }).returning();
+  return { id: row.id, userId };
+}
+
 export async function listKeys(userId: string) {
   const db = await getDb();
-  const rows = await db.select().from(schema.apiKeys).where(eq(schema.apiKeys.userId, userId)).orderBy(desc(schema.apiKeys.createdAt));
+  const rows = await db.select().from(schema.apiKeys).where(and(eq(schema.apiKeys.userId, userId), eq(schema.apiKeys.internal, false))).orderBy(desc(schema.apiKeys.createdAt));
   return Promise.all(rows.map(async (r) => ({ id: r.id, name: r.name, prefix: r.prefix, createdAt: r.createdAt, lastUsedAt: r.lastUsedAt, revoked: Boolean(r.revokedAt), webhookSecret: await webhookSecret(authSecret(), r.id) })));
 }
 

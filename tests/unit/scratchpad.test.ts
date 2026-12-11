@@ -1,43 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { describe as say, summarise, type EditEvent } from "@/lib/engine/provenance";
-import { review, type Graph, type Kind } from "@/lib/engine/topology";
 import { TASKS, taskById } from "@/lib/engine/tasks";
 import { profile, runTests } from "@/lib/engine/scratch";
 import { fitGrowth } from "@/lib/engine/bigO";
 
-const G = (kinds: Record<string, Kind>, edges: [string, string][]): Graph => ({
-  nodes: Object.entries(kinds).map(([id, kind], i) => ({ id, kind, x: i * 10, y: 0 })),
-  edges: edges.map(([from, to]) => ({ from, to })),
-});
-
-describe("topology review", () => {
-  it("asks the one-database question on a bare client, app, database chain", () => {
-    const f = review(G({ c: "client", a: "app", d: "db" }, [["c", "a"], ["a", "d"]]));
-    expect(f.map((x) => x.node).sort()).toEqual(["a", "d"]);
-    expect(f.find((x) => x.node === "d")!.ask).toBe("You have one database and no replica or failover. What happens when it goes down?");
-    expect(f.find((x) => x.node === "a")!.ask).toMatch(/only one/);
-  });
-  it("accepts two app servers behind a balancer, and then asks about the balancer", () => {
-    const f = review(G({ c: "client", l: "lb", a1: "app", a2: "app", d: "db", r: "replica" }, [["c", "l"], ["l", "a1"], ["l", "a2"], ["a1", "d"], ["a2", "d"], ["d", "r"]]));
-    expect(f.map((x) => x.node)).toEqual(["l"]);
-  });
-  it("calls out two boxes drawn in parallel that share a single path", () => {
-    const f = review(G({ c: "client", a1: "app", a2: "app", x: "cache", d: "db", r: "replica" }, [["c", "a1"], ["c", "a2"], ["a1", "x"], ["a2", "x"], ["x", "d"], ["d", "r"]]));
-    expect(f.map((n) => n.node)).toEqual(["x"]);
-  });
-  it("is quiet about a replicated database with redundant servers and a balancer pair", () => {
-    const f = review(G({ c: "client", l1: "lb", l2: "lb", a1: "app", a2: "app", d: "db", r: "replica" }, [["c", "l1"], ["c", "l2"], ["l1", "a1"], ["l2", "a2"], ["a1", "d"], ["a2", "d"], ["d", "r"]]));
-    expect(f).toEqual([]);
-  });
-  it("asks for what is missing, and flags a queue nobody reads and a replica nobody feeds", () => {
-    expect(review(G({ a: "app" }, []))[0].ask).toMatch(/client/);
-    expect(review(G({ c: "client", a: "app" }, [["c", "a"]]))[0].ask).toMatch(/database/);
-    const f = review(G({ c: "client", a: "app", d: "db", r: "replica", q: "queue" }, [["c", "a"], ["a", "d"], ["a", "q"]]));
-    expect(f.some((x) => x.node === "q" && /consumes/.test(x.ask))).toBe(true);
-    expect(f.some((x) => x.node === "r" && /not fed/.test(x.ask))).toBe(true);
-    expect(review({ nodes: [], edges: [] })).toEqual([]);
-  });
-});
 
 describe("how the code got in", () => {
   const ev = (...e: EditEvent[]) => summarise(e);
