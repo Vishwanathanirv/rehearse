@@ -141,18 +141,12 @@ const DETECT: Record<Category, Detector> = {
 
 const ORDER: Category[] = ["index", "cache", "queue", "scale", "concurrency", "tool"];
 
-/** Words that make an answer an explanation rather than a claim. */
-const REASONED = /\b(because|so that|which means|the reason|since)\b/i;
+/** "I would add", "we used", "I'd put": the speaker is proposing or reporting a choice. */
+const PROPOSAL = /\b(?:i|we)(?:'d|\s+(?:would|could|will|should|can|might))?\s+(?:also\s+|probably\s+|just\s+|first\s+)?(?:add|use|used|put|create|build|built|set up|introduce|go with|choose|pick|move to|switch to|shard|partition|cache|index|queue|scale|replicate|deploy|run)\b/i;
 
 export const rungQuestion = (category: Category, rung: Rung) => DETECT[category].ask[rung - 1];
 export const seniorAnswer = (category: Category, rung: Rung) => DETECT[category].senior[rung - 1];
 export const rungCleared = (category: Category, rung: Rung, text: string) => DETECT[category].rungs[rung - 1].test(text);
-
-/** The sentence that makes the claim, so the question can point at it and the report can quote it. */
-function sentenceWith(text: string, re: RegExp): string {
-  const parts = text.split(/(?<=[.?!])\s+/);
-  return (parts.find((p) => re.test(p)) ?? text).trim();
-}
 
 /**
  * Whether an answer makes an architectural claim that deserves the ladder. A long, reasoned answer
@@ -161,10 +155,12 @@ function sentenceWith(text: string, re: RegExp): string {
 export function findClaim(answer: string): Claim | null {
   const text = answer.trim();
   if (text.length < 8) return null;
+  const sentences = text.split(/(?<=[.?!])\s+/);
   for (const category of ORDER) {
     const d = DETECT[category];
-    if (!d.claim.test(text)) continue;
-    return { category, text: sentenceWith(text, d.claim) };
+    // The sentence has to propose the thing ("I would add...", "we used..."), not just mention it in passing.
+    const s = sentences.find((x) => d.claim.test(x) && PROPOSAL.test(x));
+    if (s) return { category, text: s.trim() };
   }
   return null;
 }
@@ -185,7 +181,8 @@ export function startLadder(answer: string): Ladder | null {
     cleared[r] = rungCleared(claim.category, (r + 1) as Rung, answer);
   }
   if (cleared.every(Boolean)) return null;
-  if (words > 60 && REASONED.test(answer) && cleared[0]) return null;
+  // A developed answer that already states the cost does not need to be cross-examined.
+  if (words > 40 && cleared[0]) return null;
   return { category: claim.category, claim: claim.text, cleared, failedAt: null, hints: 0 };
 }
 

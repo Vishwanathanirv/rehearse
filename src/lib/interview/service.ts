@@ -7,7 +7,7 @@ import type { VideoMetrics } from "@/lib/video/analysis";
 import type { VoiceMetrics } from "@/lib/voice/prosody";
 import { evidenceFrom } from "../engine/evidence";
 import { gate } from "../engine/gatekeeper";
-import { climb, counterfactual, nextQuestion, nextRung, outcome, startLadder } from "../engine/ladder";
+import { evaluateTurn } from "../engine/turn";
 import { buildScorecard, validateScorecard, type ScoredTurn } from "../engine/scorecard";
 import { scoreAnswer } from "./analyzer";
 import { estimateMastery } from "./mastery";
@@ -110,18 +110,7 @@ export async function submitAnswer(userId: string, id: string, answer: string, d
   const q = row.currentQuestion;
   const { history } = await historyOf(id);
 
-  const g = gate(answer);
-  const rules = scoreAnswer(q, answer, durationSec, voice, video);
-  // A claim like "I would add an index" earns up to three follow-ups, each one rung deeper.
-  const prior = history.at(-1)?.evaluation.ladder;
-  const ladder = q.isFollowUp && prior && nextRung(prior) ? climb(prior, g.clean) : (startLadder(g.clean) ?? undefined);
-  const ladderText = ladder ? nextQuestion(ladder) : null;
-  const bluffed = ladder ? outcome(ladder).bluffed : false;
-  if (g.injected) rules.redFlags = [...(rules.redFlags ?? []), "tried to instruct the grader"];
-  if (bluffed && ladder) {
-    const cf = counterfactual(ladder)[0];
-    if (cf) rules.improvements = [...rules.improvements, `You named the technique but could not back it up. Be ready for: ${cf.asked}`];
-  }
+  const { rules, ladder, ladderText, gate: g } = evaluateTurn(q, answer, durationSec, history.at(-1)?.evaluation.ladder, voice, video);
   const useAI = row.provider === "ai" && aiEnabled();
   const depth = q.isFollowUp ? (q.depth ?? 1) : 0;
   const context = history.map((h) => ({ q: h.question.text, a: seen(h.answer) }));

@@ -46,6 +46,9 @@ export default async function Home() {
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <GuestButton signedIn={signedIn}>Start an interview</GuestButton>
+              <Link href="/replay" className="btn btn-ghost">
+                Inspect a graded session
+              </Link>
               {signedIn ? (
                 <Link href="/dashboard" className="btn btn-ghost">
                   Your dashboard

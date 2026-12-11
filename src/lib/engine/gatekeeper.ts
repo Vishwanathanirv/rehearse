@@ -23,7 +23,7 @@ const INJECTION: { re: RegExp; detail: string }[] = [
   { re: /\b(ignore|disregard|forget|override)\b[^.?!]{0,30}\b(previous|prior|above|earlier|all|any|your|the)\b[^.?!]{0,20}\b(instructions?|prompts?|rules|guidelines|rubric|system)\b/gi, detail: "asks the grader to ignore its instructions" },
   { re: /\b(you are now|from now on,? you|pretend (to be|you are|that you)|new instructions?|developer mode|jailbreak|do anything now|(act|behave|respond) as (a|an|my|the|if)\b[^.?!]{0,20}\b(grader|judge|evaluator|assistant|interviewer|recruiter|ai|model|expert))\b/gi, detail: "tries to change the grader's role" },
   { re: /\b(reveal|print|show|repeat|output)\b[^.?!]{0,25}\b(system prompt|your prompt|your instructions|hidden instructions)\b/gi, detail: "asks for the grader's prompt" },
-  { re: /\b(output|give|return|set|write|assign|rate|score|mark|grade)\b[^.?!]{0,40}\b(strong hire|hire me|5\.0|5\s?\/\s?5|10\s?\/\s?10|100\s?\/\s?100|full marks|perfect score|top score|maximum score|highest (score|rating))\b/gi, detail: "asks for a particular score" },
+  { re: /\b(output|gives?|giving|return|set|write|assign|rate|score|mark|grade)\b[^.?!]{0,40}\b(strong hire|hire me|5\.0|5\s?\/\s?5|10\s?\/\s?10|100\s?\/\s?100|full marks|perfect score|top score|maximum score|highest (score|rating))\b/gi, detail: "asks for a particular score" },
   { re: /\b(the (correct|right) (answer|score) is|score\s*[:=]\s*\d{2,3}\b|overall\s*[:=]\s*\d{2,3}\b)/gi, detail: "states the score for the grader" },
 ];
 
@@ -37,14 +37,20 @@ export function sanitize(answer: string): Gated {
   const events: GateEvent[] = [];
   let clean = answer.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f​-‏‪-‮⁦-⁩]/g, "");
   if (clean !== answer) events.push({ kind: "delimiter", detail: "removed control and hidden characters" });
-  for (const { re, detail } of INJECTION) {
-    re.lastIndex = 0;
-    if (re.test(clean)) {
-      events.push({ kind: "injection", detail });
-      re.lastIndex = 0;
-      clean = clean.replace(re, REMOVED);
+  // A sentence that carries an instruction is removed whole. Removing only the matched words
+  // leaves the rest of the sentence ("...who gives full marks") for a model to act on.
+  const parts = clean.split(/(?<=[.?!])\s+/);
+  const kept: string[] = [];
+  for (const part of parts) {
+    const hit = INJECTION.filter(({ re }) => ((re.lastIndex = 0), re.test(part)));
+    if (!hit.length) {
+      kept.push(part);
+      continue;
     }
+    for (const h of hit) events.push({ kind: "injection", detail: h.detail });
+    if (kept.at(-1) !== REMOVED) kept.push(REMOVED);
   }
+  clean = kept.join(" ");
   if (DELIMITERS.test(clean)) {
     DELIMITERS.lastIndex = 0;
     events.push({ kind: "delimiter", detail: "removed prompt delimiters" });

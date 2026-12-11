@@ -141,6 +141,37 @@ export class ProsodyTracker {
     return out;
   }
 
+  /**
+   * Speaking pace, estimated from the audio alone: syllables show up as peaks in loudness, and
+   * English averages about 1.5 syllables a word. A rough count, not a transcript: it moves with
+   * accent, word length and background noise, so it is shown as an estimate.
+   */
+  pace(): { syllables: number; perSec: number; wpm: number; speakingSec: number } | null {
+    if (this.frames.length < 25) return null;
+    const act = this.activity();
+    const hop = this.hop / this.sampleRate;
+    const speaking = act.filter(Boolean).length * hop;
+    if (speaking < 1.5) return null;
+    const lv = this.frames.map((f) => f.level);
+    const sm = lv.map((_, i) => {
+      const w = lv.slice(Math.max(0, i - 1), i + 2);
+      return w.reduce((a, b) => a + b, 0) / w.length;
+    });
+    let syllables = 0;
+    let lastPeak = -10;
+    for (let i = 2; i < sm.length - 2; i++) {
+      if (!act[i] || i - lastPeak < 3) continue;
+      const near = sm.slice(i - 2, i + 3);
+      if (sm[i] < Math.max(...near)) continue;
+      const around = sm.slice(Math.max(0, i - 5), i + 6);
+      if (sm[i] - Math.min(...around) < 3) continue;
+      syllables++;
+      lastPeak = i;
+    }
+    const perSec = syllables / speaking;
+    return { syllables, perSec: +perSec.toFixed(1), wpm: Math.round((perSec * 60) / 1.5), speakingSec: +speaking.toFixed(1) };
+  }
+
   /** Frame-by-frame view for drawing: time, pitch when voiced, and whether the frame counts as speech. */
   trace(): { t: number; f0: number | null; speech: boolean }[] {
     if (!this.frames.length) return [];

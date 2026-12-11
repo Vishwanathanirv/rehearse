@@ -2,7 +2,38 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CAPTURE_WORKLET } from "@/lib/voice/capture";
-import { ProsodyTracker, type VoiceMetrics } from "@/lib/voice/prosody";
+import { ProsodyTracker } from "@/lib/voice/prosody";
+import { acousticVerdict, pitchSpreadHz, type Heard } from "@/lib/voice/verdict";
+import { analyzeDelivery } from "@/lib/interview/analyzer";
+
+type Recognition = {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  start(): void;
+  stop(): void;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+};
+function recognitionCtor(): (new () => Recognition) | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+/** What was heard, from the tracker alone, plus the words if speech recognition was switched on. */
+function hear(tracker: ProsodyTracker, text?: string): Heard | null {
+  const metrics = tracker.summary();
+  if (!metrics) return null;
+  const pace = tracker.pace();
+  const spreadHz = pitchSpreadHz(tracker.trace());
+  if (text && text.trim()) {
+    const d = analyzeDelivery(text, metrics.speakingSec, metrics);
+    return { metrics, spreadHz, wpm: d.articulationWpm ?? d.wpm, counted: true, fillers: { count: d.fillerCount, words: d.words } };
+  }
+  return { metrics, spreadHz, wpm: pace ? pace.wpm : null, counted: false, fillers: null };
+}
 
 type Trace = { t: number; f0: number | null; speech: boolean }[];
 type Pause = { from: number; to: number };
@@ -159,10 +190,12 @@ export function VoiceStrip() {
     const { samples, sr } = sampleVoice();
     const tr = new ProsodyTracker(sr);
     tr.push(samples);
-    return { trace: tr.trace(), summary: tr.summary() };
+    return { trace: tr.trace(), heard: hear(tr) };
   }, []);
   const [trace, setTrace] = useState<Trace>([]);
-  const [summary, setSummary] = useState<VoiceMetrics | null>(null);
+  const [heard, setHeard] = useState<Heard | null>(null);
+  const [words, setWords] = useState(false);
+  const canCount = useMemo(() => recognitionCtor() !== null, []);
   const [mode, setMode] = useState<"sample" | "live" | "yours">("sample");
   const [note, setNote] = useState<string | null>(null);
   const reveal = useRef(Infinity);
@@ -176,7 +209,7 @@ export function VoiceStrip() {
   useEffect(() => {
     if (!sample) return;
     setTrace(sample.trace);
-    setSummary(sample.summary);
+    setHeard(sample.heard);
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     reveal.current = 0;
     const start = performance.now();
@@ -222,6 +255,25 @@ export function VoiceStrip() {
     node.connect(mute);
     mute.connect(ctx.destination);
     const tracker = new ProsodyTracker(ctx.sampleRate);
+    // Off unless the visitor switched it on: Chrome sends the audio to its speech service to do this.
+    let rec: Recognition | null = null;
+    let said = "";
+    const Ctor = words ? recognitionCtor() : null;
+    if (Ctor) {
+      rec = new Ctor();
+      rec.continuous = true;
+      rec.interimResults = false;
+      rec.lang = "en-US";
+      rec.onresult = (e) => {
+        for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) said += ` ${e.results[i][0].transcript}`;
+      };
+      rec.onerror = () => undefined;
+      try {
+        rec.start();
+      } catch {
+        rec = null;
+      }
+    }
     let raf = 0;
     let dirty = false;
     let done = false;
@@ -234,9 +286,26 @@ export function VoiceStrip() {
       stream.getTracks().forEach((t) => t.stop());
       void ctx.close();
       setTrace(tracker.trace());
-      setSummary(tracker.summary());
+      setHeard(hear(tracker));
       setMode("yours");
       live.current = null;
+      if (rec) {
+        // The words arrive a moment after the microphone closes.
+        const r = rec;
+        let settled = false;
+        const settle = () => {
+          if (settled) return;
+          settled = true;
+          setHeard(hear(tracker, said));
+        };
+        r.onend = settle;
+        setTimeout(settle, 2500);
+        try {
+          r.stop();
+        } catch {
+          settle();
+        }
+      }
     };
     node.port.onmessage = (e: MessageEvent<Float32Array>) => {
       tracker.push(e.data);
@@ -255,15 +324,8 @@ export function VoiceStrip() {
     setMode("live");
   }
 
-  const s = summary;
-  const verdict =
-    !s || s.pitchSdSemitones === null
-      ? null
-      : s.monotone
-        ? "Flat. Most interviewers hear this as low energy."
-        : s.pitchSdSemitones > 4
-          ? "Very lively, maybe a little sing-song."
-          : "Varied, the way engaged speakers sound.";
+  const s = heard?.metrics ?? null;
+  const verdict = heard ? acousticVerdict(heard) : null;
 
   return (
     <div>
@@ -278,11 +340,27 @@ export function VoiceStrip() {
       </div>
 
       <div className="mt-4 flex flex-col gap-5 md:flex-row md:items-start md:justify-between">
-        <dl className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-4" aria-live="polite">
+        <dl className="grid grid-cols-2 gap-x-8 gap-y-3 text-sm sm:grid-cols-3" aria-live="polite">
           <div>
             <dt className="text-muted">Pitch range</dt>
             <dd className="mt-0.5 font-display text-2xl font-semibold text-pen">{s?.pitchRangeSemitones != null ? `${s.pitchRangeSemitones} st` : "–"}</dd>
           </div>
+          <div>
+            <dt className="text-muted">Pitch spread</dt>
+            <dd className="mt-0.5 font-display text-2xl font-semibold text-pen">{heard?.spreadHz != null ? `±${heard.spreadHz} Hz` : "–"}</dd>
+          </div>
+          <div>
+            <dt className="text-muted">{heard?.counted ? "Pace" : "Pace, estimated"}</dt>
+            <dd className="mt-0.5 font-display text-2xl font-semibold text-pen">{heard?.wpm != null ? `${heard.wpm} wpm` : "–"}</dd>
+          </div>
+          {heard?.fillers && (
+            <div>
+              <dt className="text-muted">Filler words</dt>
+              <dd className="mt-0.5 font-display text-2xl font-semibold text-pencil">
+                {heard.fillers.count} <span className="text-base font-normal text-muted">in {heard.fillers.words}</span>
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="text-muted">Pauses over 0.6s</dt>
             <dd className="mt-0.5 font-display text-2xl font-semibold text-pencil">{s ? s.pauses : "–"}</dd>
@@ -306,7 +384,15 @@ export function VoiceStrip() {
               {mode === "yours" ? "Record again" : "Record your voice"}
             </button>
           )}
-          <p className="text-sm text-faint">Up to {MAX_SEC} seconds. Your audio never leaves this page.</p>
+          {canCount && mode !== "live" && (
+            <label className="flex max-w-[22rem] cursor-pointer items-start gap-2 text-sm text-muted md:justify-end">
+              <input type="checkbox" className="mt-1 accent-[var(--pen)]" checked={words} onChange={(e) => setWords(e.target.checked)} />
+              <span>Count words and fillers too. Your browser&apos;s speech service hears the audio.</span>
+            </label>
+          )}
+          <p className="text-sm text-faint">
+            {words && canCount ? `Up to ${MAX_SEC} seconds. Pitch and pauses stay on this page; the words go through your browser's speech service.` : `Up to ${MAX_SEC} seconds. Your audio never leaves this page.`}
+          </p>
         </div>
       </div>
       <p className="mt-3 min-h-6 text-[0.95rem] text-muted">
@@ -314,7 +400,7 @@ export function VoiceStrip() {
           (mode === "live"
             ? "Talk about your last project, the way you would in an interview."
             : verdict
-              ? `${mode === "yours" ? "You" : "This sample"}: ${verdict}`
+              ? `${mode === "yours" ? "You" : "This sample"}: ${verdict[0].toLowerCase()}${verdict.slice(1)}`
               : mode === "yours"
                 ? "We didn't hear enough voice to measure. Speak a little closer to the microphone."
                 : "")}

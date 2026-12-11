@@ -96,3 +96,37 @@ describe("voice-aware scoring", () => {
     expect(good.strengths.join(" ")).toMatch(/Expressive voice/);
   });
 });
+
+describe("speaking pace", () => {
+  /** A voiced tone whose loudness rises and falls `rate` times a second: one swell is one syllable. */
+  function syllables(rate: number, seconds: number, hz: number, depth = 0.9, sampleRate = 16000) {
+    const out = new Float32Array(Math.round(sampleRate * seconds));
+    let phase = 0;
+    for (let i = 0; i < out.length; i++) {
+      const t = i / sampleRate;
+      phase += (2 * Math.PI * hz) / sampleRate;
+      let v = 0;
+      for (let h = 1; h <= 8; h++) v += Math.sin(h * phase) / h;
+      out[i] = v * 0.15 * (1 - depth * 0.5 * (1 + Math.cos(2 * Math.PI * rate * t)));
+    }
+    return out;
+  }
+  const run = (sig: Float32Array, rate = 16000) => {
+    const t = new ProsodyTracker(rate);
+    for (let i = 0; i < sig.length; i += 2048) t.push(sig.subarray(i, i + 2048));
+    return t.pace();
+  };
+  it.each([3, 4, 5, 6])("counts about %i syllables a second", (rate) => {
+    const p = run(syllables(rate, 8, 130))!;
+    expect(p.perSec).toBeGreaterThan(rate * 0.8);
+    expect(p.perSec).toBeLessThan(rate * 1.2);
+    expect(p.wpm).toBe(Math.round((p.perSec * 60) / 1.5));
+  });
+  it("finds no syllables in a steady tone", () => {
+    expect(run(syllables(0.001, 6, 130, 0))!.perSec).toBeLessThan(0.5);
+  });
+  it("says nothing about silence or a fragment", () => {
+    expect(run(new Float32Array(16000 * 3))).toBeNull();
+    expect(run(syllables(4, 0.5, 130))).toBeNull();
+  });
+});
