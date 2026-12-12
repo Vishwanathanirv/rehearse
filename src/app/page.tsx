@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AppHeader } from "@/components/AppHeader";
 import { GuestButton } from "@/components/GuestButton";
+import { Roast } from "@/components/home/Roast";
 import { SkillDemo } from "@/components/home/SkillDemo";
 import { VoiceStrip } from "@/components/home/VoiceStrip";
 import { Warmup } from "@/components/home/Warmup";
@@ -54,6 +55,8 @@ export default async function Home() {
             <VoiceStrip />
           </div>
         </section>
+
+        <Roast />
 
         {ROWS.map((r) => (
           <section key={r.title} className="mx-auto grid max-w-6xl items-start gap-8 px-4 py-14 sm:px-6 md:grid-cols-[0.8fr_1fr] md:gap-14">

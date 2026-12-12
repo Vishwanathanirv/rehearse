@@ -19,6 +19,7 @@ Live: https://ai-mock-interviews-v2-gules.vercel.app (no sign-up)
 - An API and a drop-in button for companies to run it as a screen, at `/developers`
 - `/rigor`: speed, grade stability under transcript noise, how often an injected instruction is caught, and whether the ranges hold, all re-measured by `npm run rigor`
 - A practice log that plots every interview against that bar
+- A sixty-second answer on the home page, no sign-up: one design question, one follow-up from the same ladder, then what a staff engineer would say, as a PNG card or text. Fixed rules on the page, nothing sent
 - Works with no setup. Add a Gemini key for AI grading and follow-ups
 
 ## Run
